@@ -13,6 +13,7 @@ namespace PokemonHelper;
 
 partial class PanelWindow : Window
 {
+    const string Gold = "#FFD166";
     const string Bg = "#101015", Surface = "#1C1C24", Ink = "#F4F3FA", Muted = "#ACABBE", Blue = "#71D8F8", Pink = "#F297CD", Green = "#88E7AD";
     static readonly string[] colors = "686878 888991 BD5846 8279C9 994CA4 B78A46 9F873E 799537 6E5FA1 647B96 D86239 437CC7 45955E BD9322 CD5181 388EAA 6556C9 715E59 C86398".Split();
     static SolidColorBrush B(string color) => (SolidColorBrush)new BrushConverter().ConvertFromString(color)!;
@@ -238,11 +239,33 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.4.1", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.5.0", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
-        head.Children.Add(Line(handle, close));
+        var header = Line(handle, close);
+        Border animation = null!;
+        animation = Button("GIF", () =>
+        {
+            if (!Sprites.Toggle())
+            {
+                MessageBox.Show("Unable to save the animation setting.");
+                return;
+            }
+            UpdateAnimationButton();
+            Render();
+        });
+        animation.Width = 36;
+        void UpdateAnimationButton()
+        {
+            animation.Background = B(Sprites.Animated ? "#534487" : "#25252F");
+            animation.ToolTip = Sprites.Animated ? "Pause animations" : "Play animations";
+        }
+
+        UpdateAnimationButton();
+        DockPanel.SetDock(animation, Dock.Right);
+        header.Children.Insert(1, animation);
+        head.Children.Add(header);
         status.Margin = M(3);
         head.Children.Add(status);
         var placeholder = T("Search name or #", 11, Muted);
@@ -397,15 +420,15 @@ partial class PanelWindow : Window
                 stack.Children.Add(Hp(p));
             if (shown != null || risks.Count > 0)
             {
-                var caption = Center(good ? (ko != null ? "KO" : $"{score.Factor}×") + (bad ? " !" : "") : bad ? "KO!" : ours.Contains(p.Personality) ? "IN" : risk?.Unknown == true ? "?" : "–", bad ? "#FFFFFF" : good ? Green : Muted, 10);
+                var caption = Center(good ? (ko != null ? "KO" : $"{score.Factor}×") + (bad ? " !" : "") : bad ? "KO!" : ours.Contains(p.Personality) ? "IN" : risk?.Unknown == true ? "?" : "–", bad ? "#FFFFFF" : ko != null ? Gold : good ? Green : Muted, 10);
                 stack.Children.Add(Box(caption, bad ? "#A02643" : "#00000000", 0, 2));
             }
-            var tile = Click(stack, () => { if (p.Hp > 0 && !p.Egg) { picked = p.Personality; Render(); } }, good ? "#12563D" : bad ? "#682338" : Surface, 1);
-            tile.BorderBrush = B(p == Ally && (automatic || picked != null) ? Blue : good ? Green : bad ? Red : "#30303B");
+            var tile = Click(stack, () => { if (p.Hp > 0 && !p.Egg) { picked = p.Personality; Render(); } }, ko != null ? "#594019" : good ? "#12563D" : bad ? "#682338" : Surface, 1);
+            tile.BorderBrush = B(p == Ally && (automatic || picked != null) ? Blue : ko != null ? Gold : good ? Green : bad ? Red : "#30303B");
             tile.BorderThickness = new Thickness(1);
             tile.Margin = new Thickness(1);
             if (good)
-                tile.Effect = new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 0, BlurRadius = 7, Opacity = .7, Color = Colors.SpringGreen };
+                tile.Effect = new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 0, BlurRadius = 7, Opacity = .7, Color = ko != null ? Colors.Gold : Colors.SpringGreen };
             tile.MouseRightButtonUp += (_, _) => { if (!automatic && p.Hp > 0 && !p.Egg && roster.Length > 0) { Replace(ours, p.Personality); Render(); } };
             tile.ToolTip = p.Egg ? "Egg" : Get(p).Name + $" · {p.Hp}/{p.MaxHp} HP\n{p.ItemName} · {p.AbilityName}" + (score.Move == null ? "" : $"\n{score.Move} · {score.Factor}×");
             if (ko != null)
@@ -501,7 +524,7 @@ partial class PanelWindow : Window
                 damage = rawDamage ? $"{calc.Low}–{calc.High}" : $"{calc.Low * pct:0.#}–{calc.High * pct:0.#}";
                 int min = calc.MinUses, max = calc.MaxUses;
                 ko = calc.Chance == 1 ? "OHKO" : calc.Chance > 0 ? $"{calc.Chance * 100:0.#}%" : min == max ? $"{min}HKO" : $"{min}–{max}×";
-                color = calc.Chance > 0 ? (enemy ? "#FF889D" : Green) : min <= 2 ? "#F7C26E" : Muted;
+                color = calc.Chance > 0 ? (enemy ? "#FF889D" : calc.Chance == 1 ? Gold : Ink) : min <= 2 ? "#F7C26E" : Muted;
             }
             else if (calc != null)
                 damage = calc.Detail switch

@@ -206,9 +206,9 @@ partial class PanelWindow
                 page.Children.Add(line);
             page.Children.Add(Button(singleTarget ? "Spread moves · 1 target" : "* Spread moves · multiple targets", () => { singleTarget = !singleTarget; Render(); }, singleTarget));
         }
-        var legend = T("Green · 2×, 4× or OHKO     Red · KO risk", 10, Muted);
+        var legend = T("Gold · OHKO    Green · 2× / 4×    Red · KO risk", 10, Muted);
         legend.TextWrapping = TextWrapping.Wrap;
-        legend.ToolTip = "Green includes guaranteed one-hit KOs. Red assumes each marked foe lands its strongest rated move. Check field selections after switches.";
+        legend.ToolTip = "Gold indicates a guaranteed one-hit KO on hit. Green indicates a super-effective move. Red assumes each marked foe lands its strongest rated move. Check field selections after switches.";
         page.Children.Add(legend);
     }
 }

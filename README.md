@@ -1,4 +1,4 @@
-# Pokémon Helper 2.4.1
+# Pokémon Helper 2.5.0
 
 A compact, always-on-top WPF battle assistant for Pokémon X/Y, Omega Ruby/Alpha Sapphire, Sun/Moon and Ultra Sun/Ultra Moon on Azahar. Built with C# and .NET 8 on Windows. It reads local emulator data and provides offline type search.
 
@@ -8,7 +8,7 @@ Install the .NET 8 SDK with Windows Desktop support. From the project directory 
 
     dotnet publish -c Release -o App
 
-Enable Azahar RPC, start a supported game and open App/PokemonHelper.exe. The repository includes held-item icons. Without optional artwork the team buttons display abbreviated names. The app uses UDP on localhost port 45987.
+Enable Azahar RPC, start a supported game and open App/PokemonHelper.exe. The repository includes held-item icons. The Windows release includes sprites for 807 species. Click GIF in the title bar to pause or resume animations. The setting persists across launches. Gold marks a guaranteed OHKO on hit, green marks super-effective moves and red flags incoming KO risk. The app uses UDP on localhost port 45987.
 
 ## Held items and opposing teams
 
@@ -24,7 +24,9 @@ Weather data was checked with sunlight in Pokémon X 1.0 under Azahar 2127.1.1. 
 
 Held-item icons come from the [PKHeX Big Items collection](https://github.com/kwsch/PKHeX/tree/master/PKHeX.Drawing.PokeSprite/Resources/img/Big%20Items). Hover to see item names. A diamond marks a missing icon.
 
-## Optional artwork
+## Sprite files
+
+The release includes 805 animated sprites and static front views for Komala and Ferroseed from the [Project Pokémon Sprite Index](https://projectpokemon.org/home/docs/spriteindex_148/). The source checkout supports local sprite files.
 
 Place GIFs you have permission to use in App/Sprites with names such as frogadier.gif or 657.gif and restart. Use a numbered form ID for alternate forms. The reader accepts local GIFs up to 512 by 512 pixels, 300 frames, 8 MB and four million total frame pixels. No media downloads occur at runtime. Optional party.png uses the 12-column, 40 by 30 pixel sheet layout. App.ico sets the window icon.
 

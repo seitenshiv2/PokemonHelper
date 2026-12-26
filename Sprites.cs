@@ -15,6 +15,31 @@ internal static class Sprites
     static readonly string root = Path.Combine(AppContext.BaseDirectory, "Sprites");
     static readonly string[] names = Mon.Rows("dex").Take(807).Select(r => r[1]).ToArray();
 
+    static readonly string preference = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PokemonHelper", "animations-off");
+    public static bool Animated { get; private set; } = !File.Exists(preference);
+
+    public static bool Toggle()
+    {
+        try
+        {
+            if (Animated)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(preference)!);
+                File.WriteAllText(preference, "");
+            }
+            else
+                File.Delete(preference);
+            Animated = !Animated;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     static int Number(BitmapMetadata? data, string key, int fallback = 0)
     {
         try
@@ -91,7 +116,7 @@ internal static class Sprites
             return;
         }
         image.Source = clip.Frames[0];
-        if (clip.Frames.Length == 1)
+        if (!Animated || clip.Frames.Length == 1)
             return;
         var timer = new DispatcherTimer(DispatcherPriority.Background);
         int index = 0;
