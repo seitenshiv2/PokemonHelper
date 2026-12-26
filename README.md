@@ -1,4 +1,4 @@
-# Pokémon Helper 2.4
+# Pokémon Helper 2.4.1
 
 A compact, always-on-top WPF battle assistant for Pokémon X/Y, Omega Ruby/Alpha Sapphire, Sun/Moon and Ultra Sun/Ultra Moon on Azahar. Built with C# and .NET 8 on Windows. It reads local emulator data and provides offline type search.
 
@@ -8,7 +8,7 @@ Install the .NET 8 SDK with Windows Desktop support. From the project directory 
 
     dotnet publish -c Release -o App
 
-Enable Azahar RPC, start a supported game and open App/PokemonHelper.exe. No ROM, save file, game artwork, account or emulator is included in the repository. Without optional artwork the team buttons display abbreviated names. The app uses UDP on localhost port 45987.
+Enable Azahar RPC, start a supported game and open App/PokemonHelper.exe. The repository includes held-item icons. Without optional artwork the team buttons display abbreviated names. The app uses UDP on localhost port 45987.
 
 ## Held items and opposing teams
 
@@ -21,6 +21,8 @@ Supported item effects include Choice Band and Specs, type boosters, plates, gem
 The condition bar shows weather and remaining turns when available. R means Reflect, LS means Light Screen, a dash means neither and ? means unverified. Click the bar to override a field or restore live settings. Unknown effects are omitted. X/Y screen detection checks the loaded module layout before interpreting either side. Other layouts fall back to manual settings. Weather detection uses validated Gen 6 battle records. For Gen 7 use the manual controls. Only one side's screens apply to each damage direction. Multi battles use the reduced screen modifier. Brick Break, Psychic Fangs and Infiltrator bypass screens. The helper does not simulate terrain or entry hazards.
 
 Weather data was checked with sunlight in Pokémon X 1.0 under Azahar 2127.1.1. Active screen effects were tested with synthetic records. Item names follow [PKHeX item IDs](https://github.com/kwsch/PKHeX/blob/master/PKHeX.Core/Resources/text/items/text_Items_en.txt). Battle layouts use the [Gen6 Studio weather](https://github.com/David-Darras/gen6-studio-plugin/blob/master/lib/include/battle/constant/weather.h) and [team effect](https://github.com/David-Darras/gen6-studio-plugin/blob/master/lib/include/battle/constant/team_effect_kind.h) definitions.
+
+Held-item icons come from the [PKHeX Big Items collection](https://github.com/kwsch/PKHeX/tree/master/PKHeX.Drawing.PokeSprite/Resources/img/Big%20Items). Hover to see item names. A diamond marks a missing icon.
 
 ## Optional artwork
 

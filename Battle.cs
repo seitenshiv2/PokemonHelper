@@ -6,247 +6,364 @@ internal sealed partial class Reader
 {
     // PKLab azahar_reader.GAMES. The active marker identifies the
     // on-field species even when other team members still have HP.
-    record Game(string Name,uint Active,uint Party,int Max);
-    static readonly Dictionary<ulong,Game> Games=new()
+    record Game(string Name, uint Active, uint Party, int Max);
+    static readonly Dictionary<ulong, Game> Games = new()
     {
-        [0x0004000000055D00]=new("X",0x084208C8,0x08CE1CE8,721),
-        [0x0004000000055E00]=new("Y",0x084208C8,0x08CE1CE8,721),
-        [0x000400000011C400]=new("Omega Ruby",0x08432D80,0x08CF727C,721),
-        [0x000400000011C500]=new("Alpha Sapphire",0x08432D80,0x08CF727C,721),
-        [0x0004000000164800]=new("Sun",0x34156920,0x34195E10,802),
-        [0x0004000000175E00]=new("Moon",0x34156920,0x34195E10,802),
-        [0x00040000001B5000]=new("Ultra Sun",0x33F40D70,0x33F7FA44,807),
-        [0x00040000001B5100]=new("Ultra Moon",0x33F40D70,0x33F7FA44,807)
+        [0x0004000000055D00] = new("X", 0x084208C8, 0x08CE1CE8, 721),
+        [0x0004000000055E00] = new("Y", 0x084208C8, 0x08CE1CE8, 721),
+        [0x000400000011C400] = new("Omega Ruby", 0x08432D80, 0x08CF727C, 721),
+        [0x000400000011C500] = new("Alpha Sapphire", 0x08432D80, 0x08CF727C, 721),
+        [0x0004000000164800] = new("Sun", 0x34156920, 0x34195E10, 802),
+        [0x0004000000175E00] = new("Moon", 0x34156920, 0x34195E10, 802),
+        [0x00040000001B5000] = new("Ultra Sun", 0x33F40D70, 0x33F7FA44, 807),
+        [0x00040000001B5100] = new("Ultra Moon", 0x33F40D70, 0x33F7FA44, 807)
     };
-    internal record Member(int Species,int Form,uint Personality,int MaxHp,int Hp,bool Egg,int[] Moves)
+    internal record Member(int Species, int Form, uint Personality, int MaxHp, int Hp, bool Egg, int[] Moves)
     {
-        public int Id => FormId(Species,Form);
-        public Stats? Stats { get; init; }
-        public bool LiveMoves { get; init; }
-        public int Ability {get;init;}
-        public int Item {get;init;}
-        public int Equipped=>Ability==103?0:Item;
-        public string ItemName=>Item==0?"No item":Item<Items.Length?Items[Item]:$"Item #{Item}";
-        public int TypeCode {get;init;}
-        public Mon Current(){
-            var mon=Mon.All.First(p=>p.Id==Id);
-            if(TypeCode==0)return mon;
-            var types=new[]{TypeCode&255,(TypeCode>>8)&255,TypeCode>>16};
-            return mon with {Types=types.Where(t=>t is >=1 and <=18).Distinct().ToArray()};
+        public int Id => FormId(Species, Form);
+        public Stats? Stats
+        {
+            get; init;
         }
-        public string AbilityName=>Abilities.GetValueOrDefault(Ability,"");
+        public bool LiveMoves
+        {
+            get; init;
+        }
+        public int Ability
+        {
+            get; init;
+        }
+        public int Item
+        {
+            get; init;
+        }
+        public int Equipped => Ability == 103 ? 0 : Item;
+        public string ItemName => Item == 0 ? "No item" : Item < Items.Length ? Items[Item] : $"Item #{Item}";
+        public int TypeCode
+        {
+            get; init;
+        }
+        public Mon Current()
+        {
+            var mon = Mon.All.First(p => p.Id == Id);
+            if (TypeCode == 0)
+                return mon;
+            var types = new[] { TypeCode & 255, (TypeCode >> 8) & 255, TypeCode >> 16 };
+            return mon with
+            {
+                Types = types.Where(t => t is >= 1 and <= 18).Distinct().ToArray()
+            };
+        }
+        public string AbilityName => Abilities.GetValueOrDefault(Ability, "");
     }
-    static readonly Dictionary<int,string> Abilities=Mon.Rows("abilities").ToDictionary(r=>int.Parse(r[0]),r=>r[1]);
-    static readonly string[] Items=Mon.Rows("items").Select(r=>string.Join(",",r)).ToArray();
-    internal record Lineup(int Count,uint[] Allies,uint[] Enemies);
-    internal Lineup? Field {get;private set;}
-    internal Member? Opponent {get; private set;}
-    internal List<Member> Opponents {get;} = new();
-    internal bool Gen7 {get; private set;}
+    static readonly Dictionary<int, string> Abilities = Mon.Rows("abilities").ToDictionary(r => int.Parse(r[0]), r => r[1]);
+    static readonly string[] Items = Mon.Rows("items").Select(r => string.Join(",", r)).ToArray();
+    internal record Lineup(int Count, uint[] Allies, uint[] Enemies);
+    internal Lineup? Field
+    {
+        get; private set;
+    }
+    internal Member? Opponent
+    {
+        get; private set;
+    }
+    internal List<Member> Opponents { get; } = new();
+    internal bool Gen7
+    {
+        get; private set;
+    }
     internal List<Member> Party { get; } = new();
-    static readonly string[] Orders = ("ABCD ABDC ACBD ACDB ADBC ADCB BACD BADC BCAD BCDA BDAC BDCA "+
+    static readonly string[] Orders = ("ABCD ABDC ACBD ACDB ADBC ADCB BACD BADC BCAD BCDA BDAC BDCA " +
         "CABD CADB CBAD CBDA CDAB CDBA DABC DACB DBAC DBCA DCAB DCBA").Split();
-    const int Size=0x158+28, Stride=0x1E4;
+    const int Size = 0x158 + 28, Stride = 0x1E4;
     static Member? Decode(ReadOnlySpan<byte> record)
     {
-        if(record.IndexOfAnyExcept((byte)0)<0) return null;
-        uint ec=ToUInt32(record);
+        if (record.IndexOfAnyExcept((byte)0) < 0)
+            return null;
+        uint ec = ToUInt32(record);
         // PK6 and PK7 store block A in one of four positions.
-        int shuffle=(int)((ec>>13)&31)%24;
-        int start=8+56*Orders[shuffle].IndexOf('A');
-        int blockB=8+56*Orders[shuffle].IndexOf('B');
-        Span<byte> data=stackalloc byte[Size];
-        int sum=0;
-        for(int section=0;section<2;section++)
+        int shuffle = (int)((ec >> 13) & 31) % 24;
+        int start = 8 + 56 * Orders[shuffle].IndexOf('A');
+        int blockB = 8 + 56 * Orders[shuffle].IndexOf('B');
+        Span<byte> data = stackalloc byte[Size];
+        int sum = 0;
+        for (int section = 0; section < 2; section++)
         {
-            uint state=ec;
-            for(int i=section==0?8:0x158;i<(section==0?232:Size);i+=2)
+            uint state = ec;
+            for (int i = section == 0 ? 8 : 0x158; i < (section == 0 ? 232 : Size); i += 2)
             {
-                state=unchecked(state*0x41C64E6D+0x6073);
-                ushort word=(ushort)(ToUInt16(record[i..])^(state>>16));
-                TryWriteBytes(data[i..],word);
-                if(section==0) sum+=word;
+                state = unchecked(state * 0x41C64E6D + 0x6073);
+                ushort word = (ushort)(ToUInt16(record[i..]) ^ (state >> 16));
+                TryWriteBytes(data[i..], word);
+                if (section == 0)
+                    sum += word;
             }
         }
-        int hp=ToUInt16(data[0x162..]);
-        if((ushort)sum!=ToUInt16(record[6..]) || data[0x15C] is <1 or >100 ||
-            hp is <1 or >999 || ToUInt16(data[0x160..])>hp) return null;
-        int[] moves=new int[4];
-        for(int i=0;i<4;i++)
-            if(data[blockB+34+i]>0) moves[i]=ToUInt16(data[(blockB+26+2*i)..]);
-        int blockC=8+56*Orders[shuffle].IndexOf('C');
-        int blockD=8+56*Orders[shuffle].IndexOf('D');
-        int friendship=data[blockC+27]==0?data[blockD+26]:data[blockC+42];
-        return new(ToUInt16(data[start..]),data[start+21]>>3,ToUInt32(data[(start+16)..]),hp,
-            ToUInt16(data[0x160..]),(data[blockB+55]&0x40)!=0,moves) {
-            Ability=data[start+12],Item=ToUInt16(data[(start+2)..]),
-            Stats=new Stats(data[0x15C],ToUInt16(data[0x164..]),ToUInt16(data[0x166..]),
-                ToUInt16(data[0x16A..]),ToUInt16(data[0x16C..]),friendship,(data[0x158]&16)!=0,ToUInt16(data[0x168..]))
+        int hp = ToUInt16(data[0x162..]);
+        if ((ushort)sum != ToUInt16(record[6..]) || data[0x15C] is < 1 or > 100 ||
+            hp is < 1 or > 999 || ToUInt16(data[0x160..]) > hp)
+            return null;
+        int[] moves = new int[4];
+        for (int i = 0; i < 4; i++)
+            if (data[blockB + 34 + i] > 0)
+                moves[i] = ToUInt16(data[(blockB + 26 + 2 * i)..]);
+        int blockC = 8 + 56 * Orders[shuffle].IndexOf('C');
+        int blockD = 8 + 56 * Orders[shuffle].IndexOf('D');
+        int friendship = data[blockC + 27] == 0 ? data[blockD + 26] : data[blockC + 42];
+        return new(ToUInt16(data[start..]), data[start + 21] >> 3, ToUInt32(data[(start + 16)..]), hp,
+            ToUInt16(data[0x160..]), (data[blockB + 55] & 0x40) != 0, moves)
+        {
+            Ability = data[start + 12],
+            Item = ToUInt16(data[(start + 2)..]),
+            Stats = new Stats(data[0x15C], ToUInt16(data[0x164..]), ToUInt16(data[0x166..]),
+                ToUInt16(data[0x16A..]), ToUInt16(data[0x16C..]), friendship, (data[0x158] & 16) != 0, ToUInt16(data[0x168..]))
         };
     }
 
     async Task ReadParty(Game game)
     {
-        Gen7=game.Max>721;
-        var party=await Read(game.Party,5*Stride+Size);
-        for(int slot=0;slot<6;slot++)
+        Gen7 = game.Max > 721;
+        var party = await Read(game.Party, 5 * Stride + Size);
+        for (int slot = 0; slot < 6; slot++)
         {
-            var member=Decode(party.AsSpan(slot*Stride,Size));
-            if(member==null || member.Species<1 || member.Species>game.Max) break;
+            var member = Decode(party.AsSpan(slot * Stride, Size));
+            if (member == null || member.Species < 1 || member.Species > game.Max)
+                break;
             Party.Add(member);
         }
     }
     static int[]? BattleMoves(ReadOnlySpan<byte> data)
     {
-        var moves=new int[4];
-        for(int i=0;i<4;i++)
+        var moves = new int[4];
+        for (int i = 0; i < 4; i++)
         {
-            int offset=i*14, id=ToUInt16(data[offset..]), pp=data[offset+2], max=data[offset+3];
-            if(id>728 || id!=ToUInt16(data[(offset+6)..]) || pp>max || max>64 ||
-               (id==0)!=(max==0) || (i==0 && id==0)) return null;
-            if(pp>0) moves[i]=id;
+            int offset = i * 14, id = ToUInt16(data[offset..]), pp = data[offset + 2], max = data[offset + 3];
+            if (id > 728 || id != ToUInt16(data[(offset + 6)..]) || pp > max || max > 64 ||
+               (id == 0) != (max == 0) || (i == 0 && id == 0))
+                return null;
+            if (pp > 0)
+                moves[i] = id;
         }
         return moves;
     }
-    async Task<int?> MatchBattle(Game game,int species)
+    async Task<int?> MatchBattle(Game game, int species)
     {
-        if(Party.Count==0) return null;
-        uint low=game.Max==721?0x081F0000u:0x30000000u;
-        int length=game.Max==721?0x30000:0x20000;
-        var window=new byte[length];
-        for(int offset=0;offset<length;offset+=32768)
-            (await Read(low+(uint)offset,32768)).CopyTo(window,offset);
-        var forms=new HashSet<int>();
-        var opponents=new Dictionary<uint,Member>();
-        var byAddress=new Dictionary<uint,Member>();
-        for(int i=0;i<=length-18;i+=4)
+        if (Party.Count == 0)
+            return null;
+        uint low = game.Max == 721 ? 0x081F0000u : 0x30000000u;
+        int length = game.Max == 721 ? 0x30000 : 0x20000;
+        var window = new byte[length];
+        for (int offset = 0; offset < length; offset += 32768)
+            (await Read(low + (uint)offset, 32768)).CopyTo(window, offset);
+        var forms = new HashSet<int>();
+        var opponents = new Dictionary<uint, Member>();
+        var byAddress = new Dictionary<uint, Member>();
+        for (int i = 0; i <= length - 18; i += 4)
         {
-            int candidate=ToUInt16(window,i+12);
-            if(ToUInt32(window,i+4)!=0 || candidate==0 || candidate>game.Max) continue;
-            uint holder=ToUInt32(window,i);
-            int max=ToUInt16(window,i+14), current=ToUInt16(window,i+16);
-            if(holder is <0x08000000 or >=0x40000000 || max is <1 or >999 || current>max) continue;
-            uint ptr=await Follow(holder+4);
-            if(ptr is <0x08000000 or >=0x40000000) continue;
-            var foe=Decode(await Read(ptr,Size));
-            if(foe?.Species!=candidate || foe.MaxHp!=max) continue;
-            int stages=i+(Gen7?0x1EA:0x104);
-            if(stages+7<=window.Length && foe.Stats is Stats stats){
-                int status=i+(Gen7?0x28:0x20),step=Gen7?8:4;
-                bool other=false;
-                for(int k=0;k<5;k++)if(k!=3 && (window[status+k*step]&7)!=0)other=true;
-                foe=foe with {Stats=stats.Adjust(window.AsSpan(stages,7),
-                    (window[status+3*step]&7)!=0) with {OtherStatus=other}};
+            int candidate = ToUInt16(window, i + 12);
+            if (ToUInt32(window, i + 4) != 0 || candidate == 0 || candidate > game.Max)
+                continue;
+            uint holder = ToUInt32(window, i);
+            int max = ToUInt16(window, i + 14), current = ToUInt16(window, i + 16);
+            if (holder is < 0x08000000 or >= 0x40000000 || max is < 1 or > 999 || current > max)
+                continue;
+            uint ptr = await Follow(holder + 4);
+            if (ptr is < 0x08000000 or >= 0x40000000)
+                continue;
+            var foe = Decode(await Read(ptr, Size));
+            if (foe?.Species != candidate || foe.MaxHp != max)
+                continue;
+            int stages = i + (Gen7 ? 0x1EA : 0x104);
+            if (stages + 7 <= window.Length && foe.Stats is Stats stats)
+            {
+                int status = i + (Gen7 ? 0x28 : 0x20), step = Gen7 ? 8 : 4;
+                bool other = false;
+                for (int k = 0; k < 5; k++)
+                    if (k != 3 && (window[status + k * step] & 7) != 0)
+                        other = true;
+                foe = foe with
+                {
+                    Stats = stats.Adjust(window.AsSpan(stages, 7),
+                    (window[status + 3 * step] & 7) != 0) with
+                    {
+                        OtherStatus = other
+                    }
+                };
             }
-            int slot=Party.FindIndex(m=>m.Personality==foe.Personality);
-            int moveOffset=i+(Gen7?0x1FC:0x116);
-            var moves=moveOffset+56<=window.Length
-                ? BattleMoves(window.AsSpan(moveOffset,56))
-                : BattleMoves(await Read(low+(uint)moveOffset,56));
-            foe=foe with { Hp=current, Moves=moves??foe.Moves, LiveMoves=moves!=null };
-            if(!Gen7 && i+20<=length && ToUInt16(window,i+18)<776)
-                foe=foe with {Item=ToUInt16(window,i+18)};
-            if(!Gen7 && moveOffset+56<length && window[moveOffset+56] is >0 and <=191)
-                foe=foe with {Ability=window[moveOffset+56]};
+            int slot = Party.FindIndex(m => m.Personality == foe.Personality);
+            int moveOffset = i + (Gen7 ? 0x1FC : 0x116);
+            var moves = moveOffset + 56 <= window.Length
+                ? BattleMoves(window.AsSpan(moveOffset, 56))
+                : BattleMoves(await Read(low + (uint)moveOffset, 56));
+            foe = foe with
+            {
+                Hp = current,
+                Moves = moves ?? foe.Moves,
+                LiveMoves = moves != null
+            };
+            if (!Gen7 && i + 20 <= length && ToUInt16(window, i + 18) < 776)
+                foe = foe with
+                {
+                    Item = ToUInt16(window, i + 18)
+                };
+            if (!Gen7 && moveOffset + 56 < length && window[moveOffset + 56] is > 0 and <= 191)
+                foe = foe with
+                {
+                    Ability = window[moveOffset + 56]
+                };
             // Gen6 Studio battle::Pokemon has three zero-based types just
             // before gender and stages. Type 18 is an empty slot.
-            if(!Gen7 && stages+7<=length && window[i+0x18]==foe.Stats?.Level &&
-                ToUInt16(window,i+0xF6)>0 &&
-                window[stages-4]<18 && window[stages-3]<=18 && window[stages-2]<=18)
-                foe=foe with {TypeCode=(window[stages-4]+1)|((window[stages-3]+1)<<8)|((window[stages-2]+1)<<16)};
-            byAddress[low+(uint)i]=foe;
-            if(slot>=0)
+            if (!Gen7 && stages + 7 <= length && window[i + 0x18] == foe.Stats?.Level &&
+                ToUInt16(window, i + 0xF6) > 0 &&
+                window[stages - 4] < 18 && window[stages - 3] <= 18 && window[stages - 2] <= 18)
+                foe = foe with
+                {
+                    TypeCode = (window[stages - 4] + 1) | ((window[stages - 3] + 1) << 8) | ((window[stages - 2] + 1) << 16)
+                };
+            byAddress[low + (uint)i] = foe;
+            if (slot >= 0)
             {
-                Party[slot]=foe;
+                Party[slot] = foe;
             }
-            else if(current>0 && !foe.Egg)
+            else if (current > 0 && !foe.Egg)
             {
-                if(candidate==species) forms.Add(foe.Form);
-                opponents[foe.Personality]=foe;
+                if (candidate == species)
+                    forms.Add(foe.Form);
+                opponents[foe.Personality] = foe;
             }
         }
         Opponents.AddRange(opponents.Values);
-        var marked=Opponents.Where(m=>m.Species==species).ToArray();
-        if(marked.Length==1) Opponent=marked[0];
-        if(opponents.Count>0){
-            var mine=Party.Select(m=>m.Personality).ToHashSet();
-            var table=LocateTeams(window,low,byAddress,mine);
-            if(table!=null){
-                var info=await Read(table.Value.Config,2);
-                if(info[0]<=1 && info[1]<=2 && (!Gen7 || info[1]<2)){
-                    Field=GetLineup(table.Value.Teams,info[1]+1);
-                    if(Field!=null){
-                        EnemyTeam.AddRange(table.Value.Teams[1].Concat(table.Value.Teams[3]).Where(m=>!m.Egg));
-                        if(!Gen7)Conditions=await ReadConditions(window,table.Value.Manager);
-                        foreach(var m in table.Value.Teams[0]){
-                            int idx=Party.FindIndex(p=>p.Personality==m.Personality);
-                            if(idx>=0)Party[idx]=m;
+        var marked = Opponents.Where(m => m.Species == species).ToArray();
+        if (marked.Length == 1)
+            Opponent = marked[0];
+        if (opponents.Count > 0)
+        {
+            var mine = Party.Select(m => m.Personality).ToHashSet();
+            var table = LocateTeams(window, low, byAddress, mine);
+            if (table != null)
+            {
+                var info = await Read(table.Value.Config, 2);
+                if (info[0] <= 1 && info[1] <= 2 && (!Gen7 || info[1] < 2))
+                {
+                    Field = GetLineup(table.Value.Teams, info[1] + 1);
+                    if (Field != null)
+                    {
+                        EnemyTeam.AddRange(table.Value.Teams[1].Concat(table.Value.Teams[3]).Where(m => !m.Egg));
+                        if (!Gen7)
+                            Conditions = await ReadConditions(window, table.Value.Manager);
+                        foreach (var m in table.Value.Teams[0])
+                        {
+                            int idx = Party.FindIndex(p => p.Personality == m.Personality);
+                            if (idx >= 0)
+                                Party[idx] = m;
                         }
                         Opponents.Clear();
-                        Opponents.AddRange(table.Value.Teams.SelectMany(t=>t).Where(m=>Field.Enemies.Contains(m.Personality)));
-                        Opponent=Opponents.FirstOrDefault(m=>m.Species==species)??Opponents.First();
+                        Opponents.AddRange(table.Value.Teams.SelectMany(t => t).Where(m => Field.Enemies.Contains(m.Personality)));
+                        Opponent = Opponents.FirstOrDefault(m => m.Species == species) ?? Opponents.First();
                     }
                 }
             }
         }
-        return forms.Count switch { 0=>null,1=>FormId(species,forms.First()),_=>species };
+        return forms.Count switch
+        {
+            0 => null,
+            1 => FormId(species, forms.First()),
+            _ => species
+        };
     }
 
     // Gen6 Studio Manager: two copies of the ordered team lists, each
     // prefixed by the same manager pointer. Never identify a field by HP alone.
-    internal static (uint Config,Member[][] Teams,int Manager)? LocateTeams(byte[] data,uint low,
-        Dictionary<uint,Member> records,HashSet<uint> mine)
+    internal static (uint Config, Member[][] Teams, int Manager)? LocateTeams(byte[] data, uint low,
+        Dictionary<uint, Member> records, HashSet<uint> mine)
     {
-        const int client=0x88, stride=0x3a0, teamSize=28;
-        for(int i=client;i+stride+4+4*teamSize<=data.Length;i+=4){
-            uint manager=low+(uint)(i-client);
-            if(ToUInt32(data,i)!=manager || ToUInt32(data,i+stride)!=manager)continue;
-            uint config=ToUInt32(data,i-client+16);
-            if(!Pointer(config))continue;
-            var teams=new Member[4][];
-            bool valid=true;
-            for(int team=0;team<4 && valid;team++){
-                int start=i+4+teamSize*team;
-                int count=data[start+24];
-                if(count>6 || count!=data[start+stride+24] || (team<2 && count==0)){valid=false;break;}
-                teams[team]=new Member[count];
-                for(int pos=0;pos<count;pos++){
-                    int offset=start+pos*4;
-                    if(!records.TryGetValue(ToUInt32(data,offset),out var a) ||
-                       !records.TryGetValue(ToUInt32(data,offset+stride),out var b) ||
-                       a.Personality!=b.Personality || a.Species!=b.Species ||
-                       (team==0)!=mine.Contains(b.Personality)){valid=false;break;}
-                    teams[team][pos]=b;
+        const int client = 0x88, stride = 0x3a0, teamSize = 28;
+        for (int i = client; i + stride + 4 + 4 * teamSize <= data.Length; i += 4)
+        {
+            uint manager = low + (uint)(i - client);
+            if (ToUInt32(data, i) != manager || ToUInt32(data, i + stride) != manager)
+                continue;
+            uint config = ToUInt32(data, i - client + 16);
+            if (!Pointer(config))
+                continue;
+            var teams = new Member[4][];
+            bool valid = true;
+            for (int team = 0; team < 4 && valid; team++)
+            {
+                int start = i + 4 + teamSize * team;
+                int count = data[start + 24];
+                if (count > 6 || count != data[start + stride + 24] || (team < 2 && count == 0))
+                {
+                    valid = false;
+                    break;
+                }
+                teams[team] = new Member[count];
+                for (int pos = 0; pos < count; pos++)
+                {
+                    int offset = start + pos * 4;
+                    if (!records.TryGetValue(ToUInt32(data, offset), out var a) ||
+                       !records.TryGetValue(ToUInt32(data, offset + stride), out var b) ||
+                       a.Personality != b.Personality || a.Species != b.Species ||
+                       (team == 0) != mine.Contains(b.Personality))
+                    {
+                        valid = false;
+                        break;
+                    }
+                    teams[team][pos] = b;
                 }
             }
-            if(valid)return (config,teams,i-client);
+            if (valid)
+                return (config, teams, i - client);
         }
         return null;
     }
 
-    internal static Lineup? GetLineup(Member[][] teams,int count){
+    internal static Lineup? GetLineup(Member[][] teams, int count)
+    {
         // Team 0 is the player, 1 the opposing trainer. In a multi battle
         // teams 2 and 3 supply the respective partners. Do not promote a
         // reserve while a fainted front slot is awaiting replacement.
-        uint[] Front(int side){
-            var second=teams[side+2];
-            var slots=second.Length>0 && count==2
-                ?teams[side].Take(1).Concat(second.Take(1)):teams[side].Take(count);
-            return slots.Where(m=>m.Hp>0&&!m.Egg).Select(m=>m.Personality).ToArray();
+        uint[] Front(int side)
+        {
+            var second = teams[side + 2];
+            var slots = second.Length > 0 && count == 2
+                ? teams[side].Take(1).Concat(second.Take(1)) : teams[side].Take(count);
+            return slots.Where(m => m.Hp > 0 && !m.Egg).Select(m => m.Personality).ToArray();
         }
-        var allies=Front(0);var enemies=Front(1);
-        return allies.Length>0 && enemies.Length>0?new(count,allies,enemies):null;
+        var allies = Front(0);
+        var enemies = Front(1);
+        return allies.Length > 0 && enemies.Length > 0 ? new(count, allies, enemies) : null;
     }
 
-    static int FormId(int species,int form) => (species,form) switch
+    static int FormId(int species, int form) => (species, form) switch
     {
-        (19,1)=>10091,(20,1 or 2)=>10092,(26,1)=>10100,(27,1)=>10101,(28,1)=>10102,
-        (37,1)=>10103,(38,1)=>10104,(50,1)=>10105,(51,1)=>10106,(52,1)=>10107,
-        (53,1)=>10108,(74,1)=>10109,(75,1)=>10110,(76,1)=>10111,(88,1)=>10112,
-        (89,1)=>10113,(103,1)=>10114,(105,1 or 2)=>10115,
-        (413,1 or 2)=>10003+form,(479,>=1 and <=5)=>10007+form,(492,1)=>10006,
-        (555,1)=>10017,(648,1)=>10018,(720,1)=>10086,(741,>=1 and <=3)=>10122+form,
-        (800,>=1 and <=3)=>10154+form,_=>species
+        (19, 1) => 10091,
+        (20, 1 or 2) => 10092,
+        (26, 1) => 10100,
+        (27, 1) => 10101,
+        (28, 1) => 10102,
+        (37, 1) => 10103,
+        (38, 1) => 10104,
+        (50, 1) => 10105,
+        (51, 1) => 10106,
+        (52, 1) => 10107,
+        (53, 1) => 10108,
+        (74, 1) => 10109,
+        (75, 1) => 10110,
+        (76, 1) => 10111,
+        (88, 1) => 10112,
+        (89, 1) => 10113,
+        (103, 1) => 10114,
+        (105, 1 or 2) => 10115,
+        (413, 1 or 2) => 10003 + form,
+        (479, >= 1 and <= 5) => 10007 + form,
+        (492, 1) => 10006,
+        (555, 1) => 10017,
+        (648, 1) => 10018,
+        (720, 1) => 10086,
+        (741, >= 1 and <= 3) => 10122 + form,
+        (800, >= 1 and <= 3) => 10154 + form,
+        _ => species
     };
 }
 

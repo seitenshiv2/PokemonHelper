@@ -12,7 +12,10 @@ internal sealed partial class Reader : IDisposable
     public Reader(int port = 45987) => socket.Connect(IPAddress.Loopback, port);
     public void Dispose() => socket.Dispose();
 
-    enum Request : uint { Read = 1, Processes = 3, Target = 4 }
+    enum Request : uint
+    {
+        Read = 1, Processes = 3, Target = 4
+    }
 
     async Task<byte[]> Call(Request kind, uint a, uint b)
     {
@@ -24,8 +27,9 @@ internal sealed partial class Reader : IDisposable
         while (true)
         {
             var r = (await socket.ReceiveAsync(timeout.Token)).Buffer;
-            if (r.Length < 16 || ToUInt32(r,4) != sequence) continue;
-            if (r.Length>16+32768 || ToUInt32(r) != 2 || ToUInt32(r,8) != (uint)kind || ToUInt32(r,12) != r.Length-16)
+            if (r.Length < 16 || ToUInt32(r, 4) != sequence)
+                continue;
+            if (r.Length > 16 + 32768 || ToUInt32(r) != 2 || ToUInt32(r, 8) != (uint)kind || ToUInt32(r, 12) != r.Length - 16)
                 throw new InvalidDataException();
             return r[16..];
         }
@@ -33,7 +37,7 @@ internal sealed partial class Reader : IDisposable
 
     async Task<byte[]> Read(uint address, uint length)
     {
-        if (!Pointer(address) || length is 0 or >32768 || address+length>0x40000000)
+        if (!Pointer(address) || length is 0 or > 32768 || address + length > 0x40000000)
             throw new InvalidDataException("Invalid guest memory range.");
         var data = await Call(Request.Read, address, length);
         return data.Length == length ? data : throw new InvalidDataException();
@@ -42,11 +46,12 @@ internal sealed partial class Reader : IDisposable
     static bool Pointer(uint p) => p is >= 0x100000 and < 0x40000000;
     async Task<uint> Follow(uint address, params uint[] offsets)
     {
-        uint p = ToUInt32(await Read(address,4));
+        uint p = ToUInt32(await Read(address, 4));
         foreach (var offset in offsets)
         {
-            if (!Pointer(p)) return 0;
-            p = ToUInt32(await Read(p+offset,4));
+            if (!Pointer(p))
+                return 0;
+            p = ToUInt32(await Read(p + offset, 4));
         }
         return p;
     }
@@ -56,67 +61,88 @@ internal sealed partial class Reader : IDisposable
     {
         uint proc = await Follow(0x005E9E90, 0x14, 0x10, 0x0C);
         uint module = await Follow(0x005D0E88, 0x88);
-        if (!Pointer(proc) || !Pointer(module)) return "Waiting for X/Y game data";
+        if (!Pointer(proc) || !Pointer(module))
+            return "Waiting for X/Y game data";
         uint vtable = await Follow(proc);
         var seen = new HashSet<uint>();
         while (Pointer(module) && seen.Count < 64 && seen.Add(module))
         {
-            var entry = await Read(module+0x84,8);
+            var entry = await Read(module + 0x84, 8);
             uint name = ToUInt32(entry);
-            if (!Pointer(name)) break;
-            var label = await Read(name,10);
+            if (!Pointer(name))
+                break;
+            var label = await Read(name, 10);
             if (label.AsSpan().SequenceEqual("DllBattle\0"u8))
             {
-                if(vtable==module+0xDADAC) battleModule=module;
-                return vtable == module+0xDADAC ? null : "Waiting for battle process";
+                if (vtable == module + 0xDADAC)
+                    battleModule = module;
+                return vtable == module + 0xDADAC ? null : "Waiting for battle process";
             }
-            module = ToUInt32(entry,4);
+            module = ToUInt32(entry, 4);
         }
         return module == 0 ? "Waiting for battle" : "Unrecognized game layout";
     }
 
-    public async Task<(int Id,string Status)> Poll()
+    public async Task<(int Id, string Status)> Poll()
     {
         Party.Clear();
-        battleModule=0; Conditions=default; EnemyTeam.Clear();
-        Field=null;
+        battleModule = 0;
+        Conditions = default;
+        EnemyTeam.Clear();
+        Field = null;
         Opponents.Clear();
-        Opponent=null;
-        var list = await Call(Request.Processes,0,128);
-        if (list.Length < 4 || ToUInt32(list)>128 || 4L+20L*ToUInt32(list) != list.Length)
+        Opponent = null;
+        var list = await Call(Request.Processes, 0, 128);
+        if (list.Length < 4 || ToUInt32(list) > 128 || 4L + 20L * ToUInt32(list) != list.Length)
             throw new InvalidDataException();
-        for (int i=4; i<list.Length; i+=20)
+        for (int i = 4; i < list.Length; i += 20)
         {
-            if (!Games.TryGetValue(ToUInt64(list,i+4), out var game)) continue;
-            uint pid = ToUInt32(list,i);
-            var target = await Call(Request.Target,0,0);
-            if (target.Length != 4) throw new InvalidDataException();
+            if (!Games.TryGetValue(ToUInt64(list, i + 4), out var game))
+                continue;
+            uint pid = ToUInt32(list, i);
+            var target = await Call(Request.Target, 0, 0);
+            if (target.Length != 4)
+                throw new InvalidDataException();
             // Select the RPC read context only. Never change game memory.
             if (ToUInt32(target) != pid)
             {
-                var acknowledgement=await Call(Request.Target,1,pid);
-                if(acknowledgement.Length!=0) throw new InvalidDataException();
-                var selected=await Call(Request.Target,0,0);
-                if(selected.Length!=4 || ToUInt32(selected)!=pid)
+                var acknowledgement = await Call(Request.Target, 1, pid);
+                if (acknowledgement.Length != 0)
+                    throw new InvalidDataException();
+                var selected = await Call(Request.Target, 0, 0);
+                if (selected.Length != 4 || ToUInt32(selected) != pid)
                     throw new InvalidDataException("RPC target changed.");
             }
             await ReadParty(game);
-            bool verified=false;
-            if(game.Active==0x084208C8)
+            bool verified = false;
+            if (game.Active == 0x084208C8)
             {
-                var status=await BattleCheck();
-                if(status=="Waiting for battle") return (0,status);
-                verified=status==null;
+                var status = await BattleCheck();
+                if (status == "Waiting for battle")
+                    return (0, status);
+                verified = status == null;
             }
             // PKLab active_foe is a plaintext species number, not a PK6.
-            int id = ToUInt16(await Read(game.Active,2));
-            if(id<1 || id>game.Max) return (0,game.Name+" · Waiting for battle");
-            var match=await MatchBattle(game,id);
-            if(match==null && !verified && Field==null) { Opponents.Clear(); return (0,game.Name+" · No confirmed opponent"); }
-            if(ToUInt16(await Read(game.Active,2))!=id) { Field=null; Opponents.Clear(); Opponent=null; return (0,"Switching…"); }
-            if(Field!=null && Opponent!=null)return (Opponent.Id,game.Name+" · Auto · "+new[]{"","Single","Double","Triple"}[Field.Count]);
-            return (match ?? id,game.Name+(match==null?" · Base typing":" · Live"));
+            int id = ToUInt16(await Read(game.Active, 2));
+            if (id < 1 || id > game.Max)
+                return (0, game.Name + " · Waiting for battle");
+            var match = await MatchBattle(game, id);
+            if (match == null && !verified && Field == null)
+            {
+                Opponents.Clear();
+                return (0, game.Name + " · No confirmed opponent");
+            }
+            if (ToUInt16(await Read(game.Active, 2)) != id)
+            {
+                Field = null;
+                Opponents.Clear();
+                Opponent = null;
+                return (0, "Switching…");
+            }
+            if (Field != null && Opponent != null)
+                return (Opponent.Id, game.Name + " · Auto · " + new[] { "", "Single", "Double", "Triple" }[Field.Count]);
+            return (match ?? id, game.Name + (match == null ? " · Base typing" : " · Live"));
         }
-        return (0,"Waiting for a Gen 6 or 7 game");
+        return (0, "Waiting for a Gen 6 or 7 game");
     }
 }
