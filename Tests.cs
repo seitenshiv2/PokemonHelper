@@ -1,0 +1,232 @@
+using System.Net;
+using System.Net.Sockets;
+using static System.BitConverter;
+
+namespace PokemonHelper;
+
+static class Tests
+{
+    public static async Task<int> Run()
+    {
+        try
+        {
+            if(!Mon.All.Take(807).Select(m=>m.Id).SequenceEqual(Enumerable.Range(1,807))) return 1;
+            foreach(var m in Mon.All)
+                for(int t=1;t<=18;t++)
+                    if(m.Factor(t) is not (0 or 0.25 or 0.5 or 1 or 2 or 4)) return 2;
+            if(Mon.All[5].Factor(6)!=4 || Mon.All[5].Factor(5)!=0 || Mon.All[5].Factor(12)!=0.25 ||
+               Mon.All[34].Factor(16)!=0 || Mon.All[80].Factor(17)!=1) return 3;
+
+            var attacker=new Reader.Member(74,0,1,120,120,false,[157]) {Stats=new Stats(50,100,100,100,100)};
+            var target=attacker with {Species=6,Hp=200,MaxHp=200};
+            if(!CheckFieldTables(attacker))return 40;
+            var frog=attacker with {Species=657,Ability=168,Moves=[496,352,145,98]};
+            var normal=target with {Species=96};
+            var sunny=new Modifiers(Weather.Sun);
+            if(Damage.Calculate(frog,normal,352,false,field:sunny).High!=21 ||
+               Damage.Calculate(frog,normal,352,false,field:new(Weather.Rain)).High!=63 ||
+               Damage.Calculate(frog,normal,352,false,field:new(LightScreen:true)).High!=21 ||
+               Damage.Calculate(frog,normal,352,false,field:new(Reflect:true)).High!=42 ||
+               Damage.Calculate(frog,normal,352,false,field:new(LightScreen:true,Multi:true)).High!=28 ||
+               Damage.Calculate(frog with {Ability=151},normal,352,false,field:new(LightScreen:true)).High!=42)return 48;
+            if(Damage.Calculate(attacker,normal,33,false,field:new(Reflect:true)).High!=12 ||
+               Damage.Calculate(attacker with {Item=220},normal,33,false).High!=35 ||
+               Damage.Calculate(attacker with {Item=270},normal,33,false).High!=31 ||
+               Damage.Calculate(attacker,normal with {Item=538},33,false).High!=16 ||
+               Damage.Calculate(attacker,normal with {Species=282,Item=538},33,false).High!=24)return 49;
+            byte[] screenData=new byte[0x130];
+            screenData[0]=1;screenData[0x120]=1;
+            if(Reader.ParseSide(screenData,0)!=new Screens(true,false) ||
+               Reader.ParseSide(screenData,0x110)!=new Screens(false,true))return 50;
+            byte[] skyData=new byte[0x520];skyData[0x511]=skyData[0x171]=1;skyData[0x514]=4;
+            if(Reader.ReadSky(skyData,0)!=(Weather.Sun,4))return 51;
+            foreach(bool seven in new[]{false,true}){
+                if(Damage.Calculate(frog,normal,496,seven).High!=42 ||
+                   Damage.Calculate(frog with {Ability=0},normal,496,seven).High!=28 ||
+                   Damage.Calculate(frog,normal,352,seven).High!=42 ||
+                   Damage.Calculate(frog,normal,98,seven).High!=28)return 41;
+                if(Damage.Calculate(normal,frog with {TypeCode=1},247,seven).High!=0 ||
+                   Damage.Calculate(normal,frog,247,seven).High==0)return 42;
+            }
+            if(Damage.Calculate(normal,normal with {Ability=26},89,false).High!=0 ||
+               Damage.Calculate(normal with {Ability=104},normal with {Ability=26},89,false).High==0)return 43;
+            if(Damage.Calculate(frog with {Ability=91},normal,352,false).High!=56 ||
+               Damage.Calculate(frog with {Ability=67,Hp=40},normal,352,false).High!=61)return 44;
+            var boosted=attacker.Stats!.Adjust([8,7,6,5,9,6,6],false);
+            if(boosted.Atk!=200||boosted.Def!=150||boosted.SpD!=66||boosted.Stage(0)!=2 ||
+               Damage.Calculate(attacker with {Stats=boosted},normal,33,false).High!=46 ||
+               Damage.Calculate(attacker with {Stats=boosted},normal with {Ability=109},33,false).High!=24)return 45;
+            if(Damage.Calculate(attacker,target with {Ability=5},157,false).Chance!=0 ||
+               Damage.Calculate(attacker,target with {Ability=136},157,false).High!=104)return 46;
+            if(Damage.Calculate(attacker,target,157,false) is not { Low:172,High:208,Chance:0.1875 }) return 14;
+            if(!Damage.Spread(523,1,2)||Damage.Spread(157,1,2)||!Damage.Spread(157,2,2)||
+                Damage.Spread(242,3,3)||Damage.Calculate(attacker,target,157,false,true).High!=156)return 27;
+            if(Damage.Calculate(attacker,target,523,false).Detail!="Immune") return 15;
+            if(Damage.Calculate(attacker,target with {Hp=40},82,false).Chance!=1) return 16;
+            if(Damage.Calculate(attacker,target,33,false).High!=24 ||
+               Damage.Calculate(attacker,target,33,true).High!=19) return 17;
+            if(Damage.Calculate(attacker,target,530,false) is not {Low:32,High:38}) return 18;
+            using var server=new UdpClient(new IPEndPoint(IPAddress.Loopback,0));
+            using var reader=new Reader(((IPEndPoint)server.Client.LocalEndPoint!).Port);
+            uint selected=uint.MaxValue;
+            foreach(var (title,active,party) in new (ulong,uint,uint)[]{
+                (0x4000000055D00,0x84208C8,0x8CE1CE8),(0x4000000055E00,0x84208C8,0x8CE1CE8),
+                (0x400000011C400,0x8432D80,0x8CF727C),(0x400000011C500,0x8432D80,0x8CF727C),
+                (0x4000000164800,0x34156920,0x34195E10),(0x4000000175E00,0x34156920,0x34195E10),
+                (0x40000001B5000,0x33F40D70,0x33F7FA44),(0x40000001B5100,0x33F40D70,0x33F7FA44)})
+            foreach(int species in new[]{-1,0,25,6,26,900,0})
+            {
+                var poll=reader.Poll();
+                while(!poll.IsCompleted)
+                {
+                    using var timeout=new CancellationTokenSource(1500);
+                    var receive=server.ReceiveAsync(timeout.Token).AsTask();
+                    if(await Task.WhenAny(poll,receive)==poll) { timeout.Cancel(); break; }
+                    var request=await receive;
+                    var q=request.Buffer;
+                    var ep=request.RemoteEndPoint;
+                    if(q.Length!=24 || ToUInt32(q)!=2 || ToUInt32(q,12)!=8) return 4;
+                    uint a=ToUInt32(q,16), b=ToUInt32(q,20);
+                    byte[] data=ToUInt32(q,8) switch {
+                        3=>[..GetBytes(1),..GetBytes(42),..GetBytes(species<0?0UL:title),..new byte[8]],
+                        4 when a==0=>GetBytes(selected),
+                        4 when a==1 && b==42=>[],
+                        1 when selected==42=>a switch {
+                            0x5E9E90=>GetBytes(0x8000000),
+                            0x8000014=>GetBytes(0x8000100),
+                            0x8000110=>GetBytes(0x8000200),
+                            0x800020C=>GetBytes(0x8000300),
+                            0x8000300=>GetBytes(0x90DADAC),
+                            0x5D0E88=>GetBytes(0x8000400),
+                            0x8000488=>GetBytes(0x9000000),
+                            0x9000084=>[..GetBytes(0x9000100),0,0,0,0],
+                            0x9000100=>species==0?"DllField\0\0"u8.ToArray():"DllBattle\0"u8.ToArray(),
+                            _ when a==active=>GetBytes((ushort)species),
+                            _ when a==party=>Fixture(1,10,0,(int)b),
+                            0x081F0000 or 0x30000000=>BattleWindow(species,a==0x30000000),
+                            0x8500104=>GetBytes(0x8600100),
+                            0x8500204=>GetBytes(0x8600200),
+                            0x8600100=>Fixture(67,21,0,(int)b),
+                            0x8600200=>Fixture(67,22,0,(int)b),
+                            0x8500004=>GetBytes(0x8600000),
+                            0x8600000=>Fixture(species,20,species==26 && active>0x30000000?1:0,(int)b),
+                            _ when b==32768=>new byte[32768],
+                            _=>throw new Exception()
+                        },
+                        _=>throw new Exception()
+                    };
+                    if(ToUInt32(q,8)==4 && a==1) selected=b;
+                    if(ToUInt32(q,8)==1 && data.Length!=b) return 5;
+                    byte[] reply=[..q[..12],..GetBytes(data.Length),..data];
+                    await server.SendAsync(reply,reply.Length,ep);
+                }
+                int expected=species==26 && active>0x30000000 ? 10100 : species is 25 or 6 or 26 ? species : 0;
+                if((await poll).Id!=expected) return 6;
+                if(reader.Opponents.Count!=(species==25?2:species==6?3:expected>0?1:0))return 26;
+                if(expected>0 && (reader.Opponent?.Hp!=30 || reader.Opponent.Stats?.SpD!=45)) return 19;
+                if(expected>0 && !reader.Gen7 && (!reader.Opponent!.Current().Types.SequenceEqual(new[]{1}) ||
+                    reader.Opponent.Stats?.Atk!=60 || reader.Opponent.Stats.Stage(0)!=1))return 47;
+                if(expected>0 && (reader.Opponent!.LiveMoves!=(species!=26) ||
+                    !reader.Opponent.Moves.SequenceEqual(new[]{species==26?157:85,0,0,0}))) return 25;
+                if(species>=0 && (reader.Party.Count!=1 || reader.Party[0].Hp!=30 ||
+                    !reader.Party[0].Moves.SequenceEqual(new[]{157,0,0,0}))) return 11;
+            }
+            // A malformed target acknowledgement must stop polling before a read.
+            var invalid=reader.Poll();
+            using var deadline=new CancellationTokenSource(2000);
+            byte[][] responses=[
+                [..GetBytes(1),..GetBytes(42),..GetBytes(0x4000000055D00UL),..new byte[8]],
+                GetBytes(uint.MaxValue), [1]
+            ];
+            foreach(var data in responses)
+            {
+                var packet=await server.ReceiveAsync(deadline.Token);
+                if(ToUInt32(packet.Buffer,8)==1) return 12;
+                byte[] reply=[..packet.Buffer[..12],..GetBytes(data.Length),..data];
+                await server.SendAsync(reply,reply.Length,packet.RemoteEndPoint);
+            }
+            try { await invalid; return 13; }
+            catch(System.IO.InvalidDataException) { return 0; }
+        }
+        catch { return 7; }
+    }
+    static bool CheckFieldTables(Reader.Member member)
+    {
+        const uint low=0x81F0000;
+        var data=new byte[4096];
+        var records=new Dictionary<uint,Reader.Member>();
+        var mine=new HashSet<uint>();
+        GetBytes(0x8803BD0).CopyTo(data,16);
+        foreach(int offset in new[]{0x88,0x428}){
+            GetBytes(low).CopyTo(data,offset);
+            for(int team=0;team<2;team++){
+                int start=offset+4+team*28;
+                data[start+24]=4;
+                for(int slot=0;slot<4;slot++){
+                    uint pid=(uint)(team*10+slot+1);
+                    uint address=low+(uint)offset+pid*0x244;
+                    GetBytes(address).CopyTo(data,start+slot*4);
+                    records[address]=member with {Personality=pid};
+                    if(team==0)mine.Add(pid);
+                }
+            }
+        }
+        var found=Reader.LocateTeams(data,low,records,mine);
+        if(found==null)return false;
+        for(int n=1;n<=3;n++){
+            var field=Reader.GetLineup(found.Value.Teams,n);
+            if(field==null||field.Allies.Length!=n||field.Enemies.Length!=n||
+                field.Allies.Contains(4u)||field.Enemies.Contains(14u))return false;
+        }
+        // A half-updated switch must not be reported as a confirmed field.
+        Array.Copy(data,0x42C+12,data,0x42C,4);
+        return Reader.LocateTeams(data,low,records,mine)==null;
+    }
+    static byte[] BattleWindow(int species,bool gen7)
+    {
+        byte[] data=[..GetBytes(0x8500000),..new byte[8],..GetBytes((ushort)species),50,0,30,0,..new byte[32768-18]];
+        int start=gen7?0x1FC:0x116;
+        if(!gen7){
+            GetBytes((ushort)species).CopyTo(data,0xF4);
+            data[0x18]=15;data[0xF6]=40;
+            data[0x101]=18;data[0x102]=18;
+            new byte[]{7,6,6,6,6,6,6}.CopyTo(data,0x104);
+        }
+        data[start]=85; data[start+2]=3; data[start+3]=15;
+        data[start+6]=(byte)(species==26?99:85);
+        data[start+14]=55; data[start+17]=25; data[start+20]=55;
+        if(species is 25 or 6){
+            GetBytes(0x8500100).CopyTo(data,1024);
+            data[1036]=67;data[1038]=50;data[1040]=30;
+        }
+        if(species==6){
+            GetBytes(0x8500200).CopyTo(data,2048);
+            data[2060]=67;data[2062]=50;data[2064]=25;
+        }
+        return data;
+    }
+    static byte[] Fixture(int species,int pid,int form,int length)
+    {
+        byte[] result=new byte[length];
+        // DCBA block order, block A at byte 176.
+        uint seed=23<<13;
+        GetBytes(seed).CopyTo(result,0);
+        GetBytes((ushort)species).CopyTo(result,176);
+        GetBytes(pid).CopyTo(result,192);
+        result[197]=(byte)(form<<3);
+        result[146]=157; result[148]=55; result[154]=3;
+        GetBytes((ushort)(species+pid+(form<<11)+157+55+3)).CopyTo(result,6);
+        result[348]=15; result[352]=30; result[354]=50;
+        result[356]=40; result[358]=35; result[362]=42; result[364]=45;
+        foreach(int start in new[]{8,344})
+        {
+            uint state=seed;
+            for(int i=start;i<(start==8?232:372);i+=2)
+            {
+                state=unchecked(state*0x41C64E6D+0x6073);
+                result[i]^=(byte)(state>>16); result[i+1]^=(byte)(state>>24);
+            }
+        }
+        return result;
+    }
+}

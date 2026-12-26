@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Version>2.4.0</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <StartupObject>PokemonHelper.Program</StartupObject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="App.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="Battle.cs;Party.cs;Program.cs;Reader.cs;Tests.cs;Damage.cs;Dashboard.cs;Field.cs;Conditions.cs;Sprites.cs" />
+    <None Update="Sprites/*.gif" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="party.png" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="dex.csv;chart.csv;attacks.csv;damage.csv;abilities.csv;flags.csv;items.txt;evolutions.csv" />
+  </ItemGroup>
+</Project>
+

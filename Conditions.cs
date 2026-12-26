@@ -1,0 +1,154 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+
+namespace PokemonHelper;
+
+internal enum Weather { Clear,Sun,Rain,Hail,Sand,HeavyRain,HarshSun,Winds }
+internal readonly record struct Modifiers(Weather Weather=Weather.Clear,bool Reflect=false,bool LightScreen=false,bool Multi=false);
+
+internal static class Gear
+{
+    static readonly int[] Order=[10,11,13,12,15,2,4,5,3,14,7,6,8,16,17,9,1];
+    static readonly Dictionary<int,int> Evolution=Mon.Rows("evolutions")
+        .GroupBy(r=>int.Parse(r[0])).ToDictionary(g=>g.Key,g=>g.Min(r=>int.Parse(r[1])));
+    public static bool CanEvolve(int species,bool gen7)=>Evolution.GetValueOrDefault(species,99)<=(gen7?7:6);
+    public static int Plate(int item)=>item switch {>=298 and <=313=>Order[item-298],644=>18,_=>0};
+    public static int Boost(int item)=>item switch {
+        251=>1,241=>2,244=>3,245=>4,237=>5,238 or 315=>6,222=>7,247=>8,233=>9,249=>10,
+        243 or 254 or 317=>11,239 or 318=>12,242=>13,248 or 314=>14,246=>15,250=>16,240=>17,
+        _=>Plate(item)
+    };
+    public static int Resist(int item)=>item switch {>=184 and <=200=>Order[item-184],686=>18,_=>0};
+    public static int Gem(int item)=>item switch {>=548 and <=564=>Order[item-548],715=>18,_=>0};
+    public static bool Removable(Reader.Member m){
+        if(m.Item==0 || m.ItemName.EndsWith(" Z",StringComparison.Ordinal))return false;
+        if(m.Species==493&&Plate(m.Item)>0 || m.Species==649&&m.ItemName.EndsWith(" Drive",StringComparison.Ordinal) ||
+           m.Species==773&&m.ItemName.EndsWith(" Memory",StringComparison.Ordinal))return false;
+        if((m.Species,m.Item) is (487,112) or (383,534) or (382,535))return false;
+        int[] stones=[94,282,181,3,6,9,150,150,257,308,229,306,354,248,212,127,142,448,460,115,130,359,6,65,214,303,310,445,380,381];
+        int[] oras=[260,254,302,334,475,531,376,319,80,208,18,362,719];
+        return m.Item switch {
+            >=656 and <=685=>stones[m.Item-656]!=m.Species,
+            >=752 and <=764=>oras[m.Item-752]!=m.Species,
+            767=>m.Species!=323,768=>m.Species!=428,769=>m.Species!=373,770=>m.Species!=15,_=>true
+        };
+    }
+}
+
+internal readonly record struct Screens(bool Reflect,bool LightScreen)
+{
+    public override string ToString()=>(Reflect,LightScreen) switch{
+        (true,true)=>"Reflect + Light Screen",(true,false)=>"Reflect",(false,true)=>"Light Screen",_=>"None"};
+}
+internal readonly record struct BattleConditions(Weather? Sky,int Turns,Screens? Player,Screens? Rival);
+internal sealed partial class Reader
+{
+    uint battleModule;
+    public BattleConditions Conditions {get;private set;}
+    public List<Member> EnemyTeam {get;}=new();
+
+    // In X 1.0 the side-effect lookup loads the current table from a
+    // relocated literal. Reject any build whose lookup differs.
+    internal static uint ScreenTable(byte[] lookup){
+        uint[] expected=[0xe59f2014,0xe0800200,0xe0820200,0xe7900201,0xe3500000,0x13a00001,0xe12fff1e];
+        if(lookup.Length!=32)return 0;
+        for(int i=0;i<7;i++)if(BitConverter.ToUInt32(lookup,i*4)!=expected[i])return 0;
+        uint table=BitConverter.ToUInt32(lookup,28);
+        return table>=0x08000000 && table<0x3ffffde0 && table%4==0?table:0;
+    }
+    // TeamEffectKind entries 0 and 1 are Reflect and Light Screen.
+    internal static Screens ParseSide(byte[] data,int start)=>new(
+        BitConverter.ToUInt32(data,start)!=0,BitConverter.ToUInt32(data,start+16)!=0);
+    internal static (Weather?,int) ReadSky(byte[] window,int manager){
+        // Server team block + 0xE8. The adjacent client block mirrors the
+        // weather id but its duration can lag behind the server clock.
+        int offset=manager+0x510;
+        if(offset+8>window.Length || window[offset+1]>7 ||
+            window[offset+1]!=window[offset-0x3a0+1])return (null,0);
+        int turns=BitConverter.ToInt32(window,offset+4);
+        return ((Weather)window[offset+1],turns is >0 and <=8?turns:0);
+    }
+    async Task<BattleConditions> ReadConditions(byte[] window,int manager){
+        var (sky,turns)=ReadSky(window,manager);
+        if(battleModule!=0){
+            uint table=ScreenTable(await Read(battleModule+0xACEe8,32));
+            if(table!=0){
+                var data=await Read(table,0x130);
+                return new(sky,turns,ParseSide(data,0),ParseSide(data,17*16));
+            }
+        }
+        return new(sky,turns,null,null);
+    }
+}
+
+partial class PanelWindow
+{
+    BattleConditions conditions;
+    Reader.Member[] enemyTeam=[];
+    bool showField;
+    Weather? manualWeather;
+    Screens? manualPlayer,manualRival;
+    Weather Sky=>party.Where(m=>ours.Contains(m.Personality)).Concat(roster.Where(m=>theirs.Contains(m.Personality)))
+        .Any(m=>m.Ability is 13 or 76)?Weather.Clear:manualWeather??conditions.Sky??Weather.Clear;
+    Modifiers Effects(bool incoming){
+        var side=(incoming?manualPlayer??conditions.Player:manualRival??conditions.Rival)??default;
+        return new(Sky,side.Reflect,side.LightScreen,format>1);
+    }
+    void ConditionsBar(){
+        string sky=(manualWeather??conditions.Sky)?.ToString()??"Weather ?";
+        if(manualWeather==null && conditions.Turns>0)sky+=" "+conditions.Turns+"t";
+        if(Sky==Weather.Clear && (manualWeather??conditions.Sky)>Weather.Clear)sky+=" (blocked)";
+        string SideText(Screens? side)=>side switch {
+            null=>"?", {Reflect:true,LightScreen:true}=>"R + LS",{Reflect:true}=>"R",{LightScreen:true}=>"LS",_=>"–"};
+        var home=manualPlayer??conditions.Player;var away=manualRival??conditions.Rival;
+        bool custom=manualWeather!=null||manualPlayer!=null||manualRival!=null;
+        var button=Button((showField?"▾ ":"▸ ")+(custom?"Manual · ":"")+sky+"    You "+SideText(home)+"    Foe "+SideText(away),
+            ()=>{showField=!showField;Render();},custom);
+        button.ToolTip="R = Reflect, LS = Light Screen. ? means unverified. Click to adjust.";
+        page.Children.Add(button);
+        if(!showField)return;
+        page.Children.Add(Button("Weather · "+sky+"  ›",()=>{
+            manualWeather=(Weather)(((int)(manualWeather??conditions.Sky??Weather.Clear)+1)%8);Render();
+        }));
+        void Toggles(string title,Screens? current,Action<Screens> change){
+            var on=current??default;
+            var line=new UniformGrid{Columns=2};
+            line.Children.Add(Button(title+" Reflect",()=>{change(on with {Reflect=!on.Reflect});Render();},on.Reflect));
+            line.Children.Add(Button(title+" Light Screen",()=>{change(on with {LightScreen=!on.LightScreen});Render();},on.LightScreen));
+            page.Children.Add(line);
+        }
+        Toggles("My",home,v=>manualPlayer=v);
+        Toggles("Foe",away,v=>manualRival=v);
+        page.Children.Add(Button("Reset to live conditions",()=>{manualPlayer=manualRival=null;manualWeather=null;Render();}));
+        Note("Unknown effects (?) are omitted. Tap weather to cycle. Overrides reset after battle.");
+    }
+
+    uint? inspecting;
+    void EnemyStrip(){
+        if(enemyTeam.Length==0)return;
+        var strip=new UniformGrid{Columns=Math.Min(6,Math.Max(3,enemyTeam.Length)),Margin=M(2)};
+        page.Children.Add(T("OPPOSING TEAM",10,Pink,true));
+        foreach(var p in enemyTeam){
+            bool active=theirs.Contains(p.Personality);
+            var stack=new StackPanel();
+            var portrait=IconFor(p);portrait.Width=double.NaN;stack.Children.Add(portrait);
+            stack.Children.Add(Hp(p));
+            stack.Children.Add(Center(p.Hp==0?"FNT":active?"IN":p.Item>0?"Item":"–",active?Pink:Muted,9));
+            var tile=Click(stack,()=>{
+                inspecting=inspecting==p.Personality?null:p.Personality;
+                if(active)FocusFoe(p);else Render();
+            },active?"#382133":Surface,2);
+            tile.BorderBrush=B(foe?.Personality==p.Personality?Pink:"#41354A");
+            tile.BorderThickness=new Thickness(1);tile.Margin=new Thickness(1);
+            if(p.Hp==0)tile.Opacity=.5;
+            tile.ToolTip=Get(p).Name+$" · {p.Hp}/{p.MaxHp} HP\n{p.ItemName} · {p.AbilityName}";
+            strip.Children.Add(tile);
+        }
+        page.Children.Add(strip);
+        if(enemyTeam.FirstOrDefault(p=>p.Personality==inspecting) is {} chosen){
+            Note($"{Get(chosen).Name} · {chosen.ItemName} · {chosen.AbilityName}\n"+
+                string.Join(" · ",chosen.Moves.Where(m=>m>0).Select(Damage.MoveName)));
+        }
+    }
+}

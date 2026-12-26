@@ -1,0 +1,12 @@
+bin/
+obj/
+App/
+research/
+Sprites/
+*.gif
+*.zip
+*.lnk
+*.png
+*.ico
+*.user
+.vs/

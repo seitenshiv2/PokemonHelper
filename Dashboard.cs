@@ -1,0 +1,410 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Input;
+using System.Windows.Shell;
+using System.Globalization;
+using Member=PokemonHelper.Reader.Member;
+
+namespace PokemonHelper;
+
+partial class PanelWindow:Window
+{
+    const string Bg="#101015",Surface="#1C1C24",Ink="#F4F3FA",Muted="#ACABBE",Blue="#71D8F8",Pink="#F297CD",Green="#88E7AD";
+    static readonly string[] colors="686878 888991 BD5846 8279C9 994CA4 B78A46 9F873E 799537 6E5FA1 647B96 D86239 437CC7 45955E BD9322 CD5181 388EAA 6556C9 715E59 C86398".Split();
+    static SolidColorBrush B(string color)=>(SolidColorBrush)new BrushConverter().ConvertFromString(color)!;
+    static Thickness M(double y)=>new(0,y,0,y);
+    static TextBlock T(string text,double size=12,string color=Ink,bool bold=false)=>new(){
+        Text=text,FontSize=size,Foreground=B(color),FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
+        VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+    static Border Box(UIElement child,string color=Surface,int pad=6,int radius=6)=>new(){
+        Child=child,Background=B(color),Padding=new Thickness(pad),CornerRadius=new CornerRadius(radius)};
+    static Border Click(UIElement child,Action action,string color=Surface,int pad=4){
+        var b=Box(child,color,pad,5);
+        b.Cursor=Cursors.Hand;
+        b.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;action();};
+        b.MouseEnter+=(_,_)=>b.Opacity=.76;
+        b.MouseLeave+=(_,_)=>b.Opacity=1;
+        return b;
+    }
+    static Border Button(string text,Action click,bool on=false){
+        var label=T(text,11,on?Ink:Muted,true);label.TextAlignment=TextAlignment.Center;
+        var b=Click(label,click,on?"#534487":"#25252F",5);b.Margin=new Thickness(1); return b;
+    }
+    static DockPanel Line(UIElement left, UIElement right){
+        var row=new DockPanel(); DockPanel.SetDock(right,Dock.Right);row.Children.Add(right);row.Children.Add(left);return row;
+    }
+    static Mon Get(Member m)=>Mon.All.First(x=>x.Id==m.Id);
+    static Image IconFor(Member m,int width=40){
+        var img=new Image{Source=File.Exists(Path.Combine(AppContext.BaseDirectory,"party.png"))?Sprite(m):Initials(m),
+            Width=width,Height=width*.75,Stretch=Stretch.Uniform};
+        Sprites.Attach(img,m);
+        RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.NearestNeighbor);
+        return img;
+    }
+    static ImageSource Initials(Member member){
+        var text=new FormattedText(member.Egg?"Egg":Get(member).Name[..3],CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,new Typeface("Segoe UI Semibold"),14,Brushes.White,1);
+        var group=new DrawingGroup();
+        using(var dc=group.Open()){
+            dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,40,30));
+            dc.DrawText(text,new Point((40-text.Width)/2,5));
+        }
+        return new DrawingImage(group);
+    }
+    static Border Badge(int t){
+        var label=T(Mon.Labels[t].ToUpperInvariant(),9,"#FFFFFF",true);
+        var b=Box(label,"#"+colors[t],0,3);b.Padding=new Thickness(4,1,4,1);b.Margin=new Thickness(0,1,3,1);return b;
+    }
+    static Grid Hp(Member m){
+        var g=new Grid{Height=4,Background=B("#393846"),Margin=M(3)};
+        double r=(double)m.Hp/m.MaxHp;
+        g.ColumnDefinitions.Add(new(){Width=new GridLength(r,GridUnitType.Star)});
+        g.ColumnDefinitions.Add(new(){Width=new GridLength(1-r,GridUnitType.Star)});
+        g.Children.Add(Box(new Grid(),r<=.2?"#F27387":r<=.5?"#F0B762":Green,0,2));
+        return g;
+    }
+
+    readonly TextBlock status=T("Connecting",11,Blue);
+    readonly TextBox query=new(){Background=B("#25252F"),Foreground=B(Ink),CaretBrush=Brushes.White,
+        FontSize=12,Padding=new Thickness(6,4,6,4),BorderThickness=new Thickness(0),ToolTip="Search name or number · Esc returns to live"};
+    readonly StackPanel page=new();
+    readonly UniformGrid tabs=new(){Rows=1,Columns=3,Margin=M(4)};
+    readonly ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+    readonly string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PokemonHelper","v2-bounds.txt");
+    Member? foe;
+    Member? Ally=>party.FirstOrDefault(p=>p.Personality==picked && !p.Egg && p.Hp>0)??party.FirstOrDefault(p=>!p.Egg && p.Hp>0);
+    Mon? target,manual;
+    uint? picked;
+    int tab,move;
+    bool gen7,closed,rawDamage;
+    string last="";
+    public PanelWindow(){
+        Title="Pokémon Helper 2"; Width=326;Height=768;MinWidth=211;MinHeight=290;
+        WindowStyle=WindowStyle.None;Topmost=true;Background=B(Bg);UseLayoutRounding=true;
+        FontFamily=new FontFamily("Segoe UI");
+        TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
+        WindowChrome.SetWindowChrome(this,new(){CaptionHeight=0,GlassFrameThickness=new Thickness(0),ResizeBorderThickness=new Thickness(5),CornerRadius=new CornerRadius(0)});
+        var ico=Path.Combine(AppContext.BaseDirectory,"App.ico");
+        if(File.Exists(ico)) Icon=BitmapFrame.Create(new Uri(ico));
+        try{
+            var r=Rect.Parse(File.ReadAllText(path));
+            if(r.Width>=MinWidth && r.Height>=MinHeight && r.Left>=SystemParameters.VirtualScreenLeft && r.Top>=SystemParameters.VirtualScreenTop &&
+               r.Right<=SystemParameters.VirtualScreenLeft+SystemParameters.VirtualScreenWidth && r.Bottom<=SystemParameters.VirtualScreenTop+SystemParameters.VirtualScreenHeight)
+            {Left=r.Left;Top=r.Top;Width=r.Width;Height=r.Height;}
+        } catch(Exception e) when(e is IOException or FormatException or UnauthorizedAccessException or ArgumentException or InvalidOperationException){}
+        Closed+=(_,_)=>{
+            closed=true;
+            try{Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllText(path,RestoreBounds.ToString(CultureInfo.InvariantCulture));}
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+        };
+        var root=new DockPanel{Margin=new Thickness(9,7,9,7)};
+        Content=root;
+        var head=new StackPanel(); DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
+        var handle=new DockPanel{Cursor=Cursors.SizeAll,Background=Brushes.Transparent};
+        handle.Children.Add(new Image{Source=Icon,Width=23,Height=23,Margin=new Thickness(0,0,7,0)});
+        handle.Children.Add(T("Pokémon Helper  /  2.4",13,Ink,true));
+        handle.MouseLeftButtonDown+=(_,_)=>DragMove();
+        var close=Button("×",Close);close.Width=26;
+        head.Children.Add(Line(handle,close));
+        status.Margin=M(3);head.Children.Add(status);
+        var placeholder=T("Search name or #",11,Muted);placeholder.Margin=new Thickness(8,0,0,0);placeholder.IsHitTestVisible=false;
+        var field=new Grid();field.Children.Add(query);field.Children.Add(placeholder);
+        var live=Button("Live",()=>query.Clear());live.Width=47;
+        head.Children.Add(Line(field,live));head.Children.Add(tabs);
+        scroll.Content=page;root.Children.Add(scroll);
+        query.TextChanged+=(_,_)=>{
+            placeholder.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Hidden;
+            manual=null;Choose(query.Text.Length==0?0:2);
+        };
+        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)query.Clear();};
+        Loaded+=async (_,_)=>await Loop();
+        Render();
+    }
+    string connection="Connecting to Azahar…";
+    async Task Loop(){
+        using var reader=new Reader();
+        while(!closed){
+            try{
+                var result=await reader.Poll();
+                if(closed)return;
+                party=reader.Party.ToArray();gen7=reader.Gen7; conditions=reader.Conditions;enemyTeam=reader.EnemyTeam.ToArray();
+                SyncField(reader.Opponents.ToArray(),reader.Opponent,result.Id,reader.Field);
+                connection=result.Status;
+            }catch(Exception e) when(e is OperationCanceledException or System.Net.Sockets.SocketException or InvalidDataException){
+                party=[];enemyTeam=[];conditions=default;SyncField([],null,0);connection=e is InvalidDataException?"Invalid RPC response":"Offline · Check Azahar RPC";
+            }
+            static string Key(Member? m)=>m==null?"-":m+string.Join(',',m.Moves);
+            string key=connection+conditions+target?.Id+Key(foe)+picked+string.Join(",",ours)+"|"+string.Join(",",theirs)+string.Join(";",party.Concat(roster).Concat(enemyTeam).Select(Key));
+            if(last!=key && !closed){last=key;Render();}
+            await Task.Delay(500);
+        }
+    }
+    void Choose(int index){tab=index;scroll.ScrollToTop();Render();}
+    static string Normalize(string s)=>new(s.ToLowerInvariant().Replace('é','e').Where(char.IsLetterOrDigit).ToArray());
+    void Note(string message){
+        var t=T(message,11,Muted);t.TextWrapping=TextWrapping.Wrap;t.Margin=M(5);page.Children.Add(t);
+    }
+    void Render(){
+        page.Children.Clear();tabs.Children.Clear();
+        bool searching=query.Text.Length>0;
+        status.Text=searching?"Manual search · Live to resume":connection;
+        string[] names=["Battle","Switch","Types"];
+        for(int i=0;i<3;i++){
+            int n=i; tabs.Children.Add(Button(names[n],()=>{if(n!=2)query.Clear();Choose(n);},i==tab));
+        }
+        Mon? shown=foe?.Current()??target;
+        if(searching){
+            string key=Normalize(query.Text);
+            var results=Mon.All.Where(m=>Normalize(m.Name).Contains(key)||m.Id.ToString()==key)
+                .OrderByDescending(m=>Normalize(m.Name)==key||m.Id.ToString()==key).ThenByDescending(m=>Normalize(m.Name).StartsWith(key)).Take(30).ToArray();
+            shown=manual??(results.Length==1||results.Length>0&&(Normalize(results[0].Name)==key||results[0].Id.ToString()==key)?results[0]:null);
+            if(shown==null){
+                foreach(var m in results)page.Children.Add(Button(m.Name,()=>{manual=m;Render();}));
+                if(results.Length==0)Note("No matching Pokémon.");
+                return;
+            }
+        }
+        var you=Ally;
+        var enemy=searching?null:foe;
+        risks.Clear();
+        if(!searching && roster.Length>0)FieldControls();
+        if(party.Length>0)Strip(shown);
+        if(!searching && enemy!=null){
+            if(enemyTeam.Length>1)EnemyStrip();
+            ConditionsBar();
+        }
+        if(tab==2){Types(shown);return;}
+        if(tab==1){Switch(enemy);return;}
+        Side(you,enemy,false);
+        Side(enemy,you,true);
+        if(enemy==null&&target!=null)Types(target);
+        if(enemy!=null)Note((format>1?"Red assumes all active foes can target it. ":"")+"Bright blue moves get STAB. Hover for details. Estimates include supported abilities and stat stages. Supported items, weather and screens included. No crits or hazards.");
+    }
+
+    string? Knockout(Member p,Mon? shown){
+        if(p.Egg||p.Hp==0||foe==null||shown?.Id!=foe.Id||query.Text.Length>0)return null;
+        return p.Moves.Where(id=>id>0).Select(id=>Hit(p,foe,id,false)).FirstOrDefault(h=>h.Chance==1)?.Name;
+    }
+    void Strip(Mon? shown){
+        var strip=new UniformGrid{Columns=6,Rows=1,Margin=M(3)};
+        foreach(var p in party){
+            var score=Coverage.Best(p,shown,query.Text.Length==0?foe:null,Sky);
+            var risk=risks.GetValueOrDefault(p.Personality);
+            var ko=Knockout(p,shown);
+            bool good=score.Factor>1||ko!=null,bad=risk?.Danger==true;
+            var stack=new StackPanel();
+            var image=IconFor(p);image.Width=double.NaN;stack.Children.Add(image);
+            if(!p.Egg)stack.Children.Add(Hp(p));
+            if(shown!=null || risks.Count>0){
+                var caption=Center(good?(ko!=null?"KO":$"{score.Factor}×")+(bad?" !":""):bad?"KO!":ours.Contains(p.Personality)?"IN":risk?.Unknown==true?"?":"–",bad?"#FFFFFF":good?Green:Muted,10);
+                stack.Children.Add(Box(caption,bad?"#A02643":"#00000000",0,2));
+            }
+            var tile=Click(stack,()=>{if(p.Hp>0&&!p.Egg){picked=p.Personality;Render();}},good?"#12563D":bad?"#682338":Surface,1);
+            tile.BorderBrush=B(p==Ally?Blue:good?Green:bad?Red:"#30303B");tile.BorderThickness=new Thickness(1);tile.Margin=new Thickness(1);
+            if(good)tile.Effect=new System.Windows.Media.Effects.DropShadowEffect{ShadowDepth=0,BlurRadius=7,Opacity=.7,Color=Colors.SpringGreen};
+            tile.MouseRightButtonUp+=(_,_)=>{if(!automatic&&p.Hp>0&&!p.Egg && roster.Length>0){Replace(ours,p.Personality);Render();}};
+            tile.ToolTip=p.Egg?"Egg":Get(p).Name+$" · {p.Hp}/{p.MaxHp} HP\n{p.ItemName} · {p.AbilityName}"+(score.Move==null?"":$"\n{score.Move} · {score.Factor}×");
+            if(ko!=null)tile.ToolTip+=$"\n{ko} · guaranteed KO on hit";
+            if(risk!=null)tile.ToolTip+=$"\n{risk.Summary}"+(automatic?"":"\nRight-click to mark on field");
+            if(p.Hp==0||p.Egg)tile.Opacity=.45;
+            strip.Children.Add(tile);
+        }
+        page.Children.Add(strip);
+    }
+    static Grid Row(UIElement a,UIElement b,UIElement c){
+        var g=new Grid{Margin=M(2)};
+        foreach(double width in new[]{42d,36d,22d})g.ColumnDefinitions.Add(new(){Width=new GridLength(width,GridUnitType.Star)});
+        Grid.SetColumn(b,1);Grid.SetColumn(c,2);g.Children.Add(a);g.Children.Add(b);g.Children.Add(c);return g;
+    }
+    static TextBlock Center(string s,string color=Muted,int size=11){
+        var t=T(s,size,color,true);t.TextAlignment=TextAlignment.Center;t.ToolTip=s;return t;
+    }
+    void Side(Member? m,Member? defender,bool enemy){
+        string accent=enemy?Pink:Blue;
+        var card=new StackPanel();
+        var panel=Box(card,Surface,8,8);panel.Margin=M(4);page.Children.Add(panel);
+        var title=T(enemy?"OPPONENT":"YOUR TEAM",10,accent,true);
+        card.Children.Add(Line(title,T(m?.Stats is {} s?$"Lv. {s.Level}":"",11,Muted)));
+        if(m==null){
+            var hint=T(enemy?"Waiting for a verified opponent.":"Open a supported game in Azahar to read your party.",12,Muted);
+            hint.TextWrapping=TextWrapping.Wrap;hint.Margin=M(12);card.Children.Add(hint);return;
+        }
+        var mon=m.Current();
+        var info=new StackPanel();
+        var tags=new WrapPanel();foreach(int type in mon.Types)tags.Children.Add(Badge(type));
+        var name=T(mon.Name,15,Ink,true);name.ToolTip=mon.Name;
+        var identity=new WrapPanel();
+        identity.Children.Add(name);
+        var ability=T(m.AbilityName,11,accent,true);
+        ability.Margin=new Thickness(6,3,0,0);
+        ability.ToolTip="Ability · "+m.AbilityName;
+        identity.Children.Add(ability);
+        info.Children.Add(Line(identity,T($"{m.Hp}/{m.MaxHp}",11,Ink,true)));
+        info.Children.Add(Hp(m));
+        tags.Children.Add(T(m.ItemName,10,m.Item>0?"#FFD17A":Muted));
+        info.Children.Add(tags);
+        var portrait=new DockPanel{Margin=M(3)};
+        var sprite=IconFor(m,48);sprite.Margin=new Thickness(0,0,6,0);portrait.Children.Add(sprite);portrait.Children.Add(info);card.Children.Add(portrait);
+        var table=new StackPanel();
+        var mode=Center(rawDamage?"DMG HP":"DMG %",Blue,10);
+        mode.Cursor=Cursors.Hand;mode.ToolTip="Click to toggle HP and percentage of max HP";
+        mode.MouseLeftButtonUp+=(_,_)=>{rawDamage=!rawDamage;Render();};
+        table.Children.Add(Row(T("MOVE",10,Muted,true),mode,Center("KO",Muted,10)));
+        foreach(int id in m.Moves.Where(x=>x>0)){
+            var calc=defender==null?null:Hit(m,defender,id,enemy);
+            int moveType=Damage.AttackType(m,id,Sky);
+            double stab=Damage.Stab(m,id,Sky);
+            var label=T(Damage.MoveName(id)+(IsSpread(id,enemy)?" *":""),11,stab>1?Blue:Ink,true);
+            label.Margin=new Thickness(5,0,0,0);
+            var moveName=new Border{Child=label,BorderThickness=new Thickness(3,0,0,0),BorderBrush=B("#"+colors[moveType])};
+            string damage="—",ko="—",color=Muted;
+            if(calc is {High:>0} && defender!=null){
+                double pct=100d/defender.MaxHp;
+                damage=rawDamage?$"{calc.Low}–{calc.High}":$"{calc.Low*pct:0.#}–{calc.High*pct:0.#}";
+                int min=calc.MinUses,max=calc.MaxUses;
+                ko=calc.Chance==1?"OHKO":calc.Chance>0?$"{calc.Chance*100:0.#}%":min==max?$"{min}HKO":$"{min}–{max}×";
+                color=calc.Chance>0?(enemy?"#FF889D":Green):min<=2?"#F7C26E":Muted;
+            }else if(calc!=null)damage=calc.Detail switch {"Status move"=>"Status","Immune"=>"Immune",_=>"Unknown"};
+            var range=Center(damage,Ink);var chance=Center(ko,color);range.ToolTip=null;chance.ToolTip=null;
+            var row=Row(moveName,range,chance);row.MinHeight=17;
+            row.ToolTip=Damage.MoveName(id)+" · "+Mon.Labels[moveType]+(stab>1?$" · STAB ×{stab}":"")+
+                (calc==null?"":"\n"+calc.Detail)+(enemy?"\nClick to compare switch-ins":"");
+            if(m.Ability==168 && moveType>0 && id is not (165 or 237 or 311 or 363 or 449 or 546 or 718)){
+                row.ToolTip+=$"\nProtean → {Mon.Labels[moveType]}";
+                if(defender!=null){
+                    var changed=m with {TypeCode=moveType};
+                    row.ToolTip+="\nIf this Pokémon moves first, damage taken:";
+                    foreach(int reply in defender.Moves.Where(x=>x>0)){
+                        var hit=Hit(defender,changed,reply,!enemy);
+                        row.ToolTip+=$"\n{hit.Name} · "+(hit.High>0?$"{hit.Low}–{hit.High} HP":hit.Detail);
+                    }
+                }
+            }
+            if(enemy){
+                row.Background=Brushes.Transparent;row.Cursor=Cursors.Hand;
+                row.MouseLeftButtonUp+=(_,_)=>{move=id;Choose(1);};
+            }
+            table.Children.Add(row);
+        }
+        if(!m.Moves.Any(x=>x>0))table.Children.Add(T("No moves with PP",11,Muted));
+        card.Children.Add(Box(table,"#121218",5));
+        if(m.Stats is {Valid:true} stats){
+            var grid=new UniformGrid{Rows=1,Columns=6,Margin=new Thickness(0,5,0,0)};
+            string[] labels=["HP","ATK","DEF","SPA","SPD","SPE"];
+            int[] values=[m.MaxHp,stats.Atk,stats.Def,stats.SpA,stats.SpD,stats.Speed];
+            for(int i=0;i<6;i++){
+                int stage=i==0?0:stats.Stage(i-1);
+                var color=stage>0?Green:stage<0?Red:Muted;
+                var cell=new StackPanel();cell.Children.Add(Center(labels[i],color,9));
+                cell.Children.Add(Center(values[i]>0?values[i].ToString():"—",stage==0?Ink:color,12));
+                if(stage!=0)cell.Children.Add(Center(stage.ToString("+0;-0"),color,10));
+                grid.Children.Add(cell);
+            }
+            card.Children.Add(grid);
+        }
+    }
+    void Switch(Member? enemy){
+        if(enemy==null){Note("Switch comparisons need a live opponent.");return;}
+        int[] ids=enemy.Moves.Where(x=>x>0).Distinct().ToArray();
+        if(ids.Length==0){Note("No moves with PP.");return;}
+        if(!ids.Contains(move))move=0;
+        page.Children.Add(T(Get(enemy).Name+"  /  Incoming damage",13,Pink,true));
+        page.Children.Add(Button("Worst hit per teammate",()=>{move=0;Render();},move==0));
+        var choices=new UniformGrid{Columns=2};
+        foreach(int id in ids)choices.Children.Add(Button(Damage.MoveName(id),()=>{move=id;Render();},move==id));
+        page.Children.Add(choices);
+        var rows=new List<(Member m,Estimate e)>();
+        bool unknown=false;
+        foreach(var p in party.Where(p=>p.Hp>0&&!p.Egg)){
+            var hits=ids.Where(id=>move==0||move==id).Select(id=>Hit(enemy,p,id,true)).ToArray();
+            unknown|=hits.Any(h=>h.High==0&&h.Detail is not ("Status move" or "Immune"));
+            rows.Add((p,hits.OrderByDescending(h=>h.High).ThenByDescending(h=>h.Detail=="Immune").First()));
+        }
+        Note("Lowest risk first · based on maximum damage and HP left."+(unknown?" Some moves cannot be rated.":"")+(enemy.LiveMoves?"":" Using stored moves."));
+        foreach(var (p,h) in rows.OrderBy(r=>r.e.High==0&&r.e.Detail!="Immune"?double.MaxValue:(double)r.e.High/r.m.Hp)){
+            var stack=new StackPanel();
+            stack.Children.Add(Line(T(Get(p).Name,13,Ink,true),T($"{p.Hp} HP",11,Muted)));
+            stack.Children.Add(Line(T(h.Name,11,Pink),T(h.High>0?$"{h.Low}–{h.High} damage":h.Detail,11,Muted)));
+            if(h.High>0)stack.Children.Add(Line(T($"{Math.Max(0,p.Hp-h.High)}–{Math.Max(0,p.Hp-h.Low)} HP left",11,h.High>=p.Hp?"#FF889D":Green,true),
+                T($"{h.Chance*100:0.#}% KO",11,h.Chance>0?"#FF889D":Muted,true)));
+            var card=Click(stack,()=>{picked=p.Personality;Choose(0);},Surface,6);
+            card.ToolTip=h.Name+"\n"+h.Detail;card.Margin=M(2);page.Children.Add(card);
+        }
+        Note("On hit. Includes supported abilities, weather, screens and items. No hazards or crits.");
+    }
+    void Types(Mon? mon){
+        if(mon==null){Note("Search by name or number, or start a battle.");return;}
+        page.Children.Add(T(mon.Name,18,Ink,true));
+        var badges=new WrapPanel{Margin=M(5)};foreach(int t in mon.Types)badges.Children.Add(Badge(t));page.Children.Add(badges);
+        foreach(var (heading,factor) in new[]{("Weak",4d),("Weak",2d),("Neutral",1d),("Resists",.5),("Resists",.25),("Immune",0d)}){
+            var types=new WrapPanel();
+            for(int i=1;i<=18;i++)if(mon.Factor(i)==factor)types.Children.Add(Badge(i));
+            if(types.Children.Count==0)continue;
+            var block=new StackPanel();
+            block.Children.Add(T($"{heading}   {factor}×",12,factor>1?Pink:factor==1?Muted:Green,true));block.Children.Add(types);
+            var box=Box(block);box.Margin=M(3);page.Children.Add(box);
+        }
+    }
+
+    public int CheckLayout(bool preview){
+        Member Make(int id,int hp,int[] moves,Stats stats)=>new(id,0,(uint)id,hp,hp,false,moves){Stats=stats,LiveMoves=true};
+        party=[
+            Make(28,85,[163,523,317,210],new Stats(32,64,39,35,36,185,false,57)),
+            Make(2,78,[22,75,73,74],new Stats(31,93,60,42,48,180,false,52)),
+            Make(657,80,[496,352,145,98],new Stats(32,49,43,65,46,190,false,76)),
+            Make(256,86,[24,64,7,339],new Stats(32,65,47,62,49,180,false,55)),
+            Make(25,55,[85,98,39,45],new Stats(24,52,40,29,36,130,false,42)),
+            Make(65,92,[94,347,60,105],new Stats(33,51,54,94,88,185,false,69))];
+        var mime=Make(122,72,[113,115,60,164],new Stats(31,39,57,86,77,67,false,67));
+        var machoke=Make(67,97,[279,282,233,358],new Stats(31,75,55,40,51,120,false,39));
+        var third=Make(6,98,[53,17,337,108],new Stats(34,68,63,84,60,140,false,81));
+        SyncField([mime,machoke,third],mime,122);SetFormat(3);FocusFoe(third);
+        if(theirs.Count!=3||foe!=third||!IsSpread(523,false)||risks.Count!=6)return 33;
+        SyncField([mime,machoke],mime,122);SetFormat(2);FocusFoe(machoke);
+        if(foe!=machoke||theirs.Count!=2||Coverage.Best(party[5],target).Factor!=2)return 34;
+        if(!risks.Values.Any(r=>r.Danger)||Coverage.Best(party[3],target).Factor!=2)return 35;
+        SyncField([mime,machoke,third],mime,122,new Reader.Lineup(3,[28,2,657],[122,67,6]));
+        if(format!=3||ours.Count!=3||!automatic)return 36;
+        SyncField([mime,machoke],mime,122,new Reader.Lineup(2,[28,2],[122,67]));
+        if(format!=2||ours.Count!=2)return 37;
+        var drowzee=Make(96,73,[29,139,96,60],new Stats(26,32,31,31,61,100,false,27)) with {Ability=15};
+        party[3]=party[3] with {Stats=new Stats(31,93,43,59,46,180,false,66),Ability=3};
+        SyncField([drowzee],drowzee,96,new Reader.Lineup(1,[657],[96]));
+        if(Ally!=party[2]||format!=1)return 38;
+        SyncField([drowzee],drowzee,96,new Reader.Lineup(1,[256],[96]));
+        if(Ally!=party[3]||Knockout(party[3],target)!="Fire Punch"||party[3].AbilityName!="Speed Boost")return 39;
+        party[2]=party[2] with {Ability=168,Stats=party[2].Stats!.Adjust([6,6,7,6,5,6,6],false)};
+        SyncField([drowzee],drowzee,96,new Reader.Lineup(1,[657],[96]));
+        connection="Pokémon X   ·   Auto · Single (sample)";
+        party[2]=party[2] with {Item=234};
+        conditions=new(Weather.Sun,4,new Screens(false,false),new Screens(false,true));
+        enemyTeam=[drowzee,mime,machoke,third];
+        foreach(int width in new[]{211,326}){
+            Width=width;Height=768;
+            foreach(int index in new[]{1,2,0}){
+                Choose(index);
+                var root=(FrameworkElement)Content;
+                root.Measure(new Size(width,768));root.Arrange(new Rect(0,0,width,768));root.UpdateLayout();
+                if(page.Children.Count<3||page.ActualWidth>width)return 30;
+                if(preview&&(width==326||index==0)){
+                    var bitmap=new RenderTargetBitmap(width,768,96,96,PixelFormats.Pbgra32);
+                    var bg=new DrawingVisual();
+                    using(var dc=bg.RenderOpen())dc.DrawRectangle(B(Bg),null,new Rect(0,0,width,768));
+                    bitmap.Render(bg);bitmap.Render(root);
+                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var file=File.Create(width==326?$"preview-{index}.png":"narrow.png");png.Save(file);
+                }
+            }
+        }
+        query.Text="rotom wash";if(tab!=2||page.Children.Count<3)return 31;
+        query.Clear();enemyTeam=[];SyncField([],null,0);Choose(1);
+        return page.Children.Count==2 && page.Children[1] is TextBlock?0:32;
+    }
+}
+
+
+
