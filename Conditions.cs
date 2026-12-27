@@ -111,9 +111,9 @@ internal sealed partial class Reader
         int turns = BitConverter.ToInt32(window, offset + 4);
         return ((Weather)window[offset + 1], turns is > 0 and <= 8 ? turns : 0);
     }
-    async Task<BattleConditions> ReadConditions(byte[] window, int manager)
+    async Task<BattleConditions> ReadConditions(byte[] window, int? manager)
     {
-        var (sky, turns) = ReadSky(window, manager);
+        var (sky, turns) = manager is int offset ? ReadSky(window, offset) : (null, 0);
         if (battleModule != 0)
         {
             uint table = ScreenTable(await Read(battleModule + 0xACEe8, 32));
@@ -133,12 +133,23 @@ partial class PanelWindow
     Reader.Member[] enemyTeam = [];
     bool showField;
     Weather? manualWeather;
-    Screens? manualPlayer, manualRival;
+    internal readonly record struct ScreenOverrides(bool? Reflect, bool? LightScreen)
+    {
+        public Screens? Apply(Screens? live)
+        {
+            if (live == null && this == default)
+                return null;
+            return new(Reflect ?? live?.Reflect ?? false, LightScreen ?? live?.LightScreen ?? false);
+        }
+    }
+    ScreenOverrides manualPlayer, manualRival;
+    Screens? Home => manualPlayer.Apply(conditions.Player);
+    Screens? Away => manualRival.Apply(conditions.Rival);
     Weather Sky => party.Where(m => ours.Contains(m.Personality)).Concat(roster.Where(m => theirs.Contains(m.Personality)))
         .Any(m => m.Ability is 13 or 76) ? Weather.Clear : manualWeather ?? conditions.Sky ?? Weather.Clear;
     Modifiers Effects(bool incoming)
     {
-        var side = (incoming ? manualPlayer ?? conditions.Player : manualRival ?? conditions.Rival) ?? default;
+        var side = (incoming ? Home : Away) ?? default;
         return new(Sky, side.Reflect, side.LightScreen, format > 1);
     }
     void ConditionsBar()
@@ -153,9 +164,9 @@ partial class PanelWindow
             null => "?", { Reflect: true, LightScreen: true } => "R + LS", { Reflect: true } => "R", { LightScreen: true } => "LS",
             _ => "–"
         };
-        var home = manualPlayer ?? conditions.Player;
-        var away = manualRival ?? conditions.Rival;
-        bool custom = manualWeather != null || manualPlayer != null || manualRival != null;
+        var home = Home;
+        var away = Away;
+        bool custom = manualWeather != null || manualPlayer != default || manualRival != default;
         var button = Button((showField ? "▾ " : "▸ ") + (custom ? "Manual · " : "") + sky + "    You " + SideText(home) + "    Foe " + SideText(away),
             () => { showField = !showField; Render(); }, custom);
         button.ToolTip = "R = Reflect, LS = Light Screen. ? means unverified. Click to adjust.";
@@ -167,17 +178,17 @@ partial class PanelWindow
             manualWeather = (Weather)(((int)(manualWeather ?? conditions.Sky ?? Weather.Clear) + 1) % 8);
             Render();
         }));
-        void Toggles(string title, Screens? current, Action<Screens> change)
+        void Toggles(string title, Screens? current, ScreenOverrides overrides, Action<ScreenOverrides> change)
         {
             var on = current ?? default;
             var line = new UniformGrid { Columns = 2 };
-            line.Children.Add(Button(title + " Reflect", () => { change(on with { Reflect = !on.Reflect }); Render(); }, on.Reflect));
-            line.Children.Add(Button(title + " Light Screen", () => { change(on with { LightScreen = !on.LightScreen }); Render(); }, on.LightScreen));
+            line.Children.Add(Button(title + " Reflect", () => { change(overrides with { Reflect = !on.Reflect }); Render(); }, on.Reflect));
+            line.Children.Add(Button(title + " Light Screen", () => { change(overrides with { LightScreen = !on.LightScreen }); Render(); }, on.LightScreen));
             page.Children.Add(line);
         }
-        Toggles("My", home, v => manualPlayer = v);
-        Toggles("Foe", away, v => manualRival = v);
-        page.Children.Add(Button("Reset to live conditions", () => { manualPlayer = manualRival = null; manualWeather = null; Render(); }));
+        Toggles("My", home, manualPlayer, v => manualPlayer = v);
+        Toggles("Foe", away, manualRival, v => manualRival = v);
+        page.Children.Add(Button("Reset to live conditions", () => { manualPlayer = manualRival = default; manualWeather = null; Render(); }));
         Note("Unknown effects (?) are omitted. Tap weather to cycle. Overrides reset after battle.");
     }
 

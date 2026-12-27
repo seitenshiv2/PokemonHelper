@@ -74,8 +74,8 @@ internal sealed partial class Reader : IDisposable
             var label = await Read(name, 10);
             if (label.AsSpan().SequenceEqual("DllBattle\0"u8))
             {
-                if (vtable == module + 0xDADAC)
-                    battleModule = module;
+                // The screen lookup has its own instruction signature.
+                battleModule = module;
                 return vtable == module + 0xDADAC ? null : "Waiting for battle process";
             }
             module = ToUInt32(entry, 4);

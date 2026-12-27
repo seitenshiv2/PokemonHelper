@@ -46,6 +46,10 @@ internal record Stats(int Level, int Atk, int Def, int SpA, int SpD, int Friends
 
 internal record Estimate(string Name, string Detail, int Low = 0, int High = 0, double Chance = 0)
 {
+    public string? Screen
+    {
+        get; init;
+    }
     public int MinUses
     {
         get; init;
@@ -302,7 +306,8 @@ internal static class Damage
             final = Mod(final, 5324);
         if (item == 268 && factor > 1)
             final = Mod(final, 4915);
-        if ((physical ? field.Reflect : field.LightScreen) && ability != 151 && id is not (280 or 706))
+        bool screened = (physical ? field.Reflect : field.LightScreen) && ability != 151 && id is not (280 or 706);
+        if (screened)
             final = Mod(final, field.Multi ? 2732 : 2048);
         // Each landed strike has 16 equally likely rolls. Round down after
         // the random factor, STAB, type effectiveness and burn separately.
@@ -328,7 +333,16 @@ internal static class Damage
             return sash ? Math.Min(n, foe.Hp - 1) : n;
         }
         var first = m.Hits == 2 ? (from x in rolls from y in rolls select First(x) + y).ToArray() : rolls.Select(First).ToArray();
-        return Estimate.FromRolls(m.Name, foe.Hp, first, [rolls.Min() * m.Hits, rolls.Max() * m.Hits]);
+        var estimate = Estimate.FromRolls(m.Name, foe.Hp, first, [rolls.Min() * m.Hits, rolls.Max() * m.Hits]);
+        if (!screened)
+            return estimate;
+        string screen = physical ? "Reflect" : "Light Screen";
+        string reduction = field.Multi ? "⅓" : "½";
+        return estimate with
+        {
+            Screen = screen,
+            Detail = $"{estimate.Detail}\n{screen} · damage reduced by {reduction}"
+        };
     }
 }
 

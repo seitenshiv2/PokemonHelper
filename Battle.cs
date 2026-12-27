@@ -240,6 +240,8 @@ internal sealed partial class Reader
         {
             var mine = Party.Select(m => m.Personality).ToHashSet();
             var table = LocateTeams(window, low, byAddress, mine);
+            if (!Gen7)
+                Conditions = await ReadConditions(window, table?.Manager);
             if (table != null)
             {
                 var info = await Read(table.Value.Config, 2);
@@ -249,8 +251,6 @@ internal sealed partial class Reader
                     if (Field != null)
                     {
                         EnemyTeam.AddRange(table.Value.Teams[1].Concat(table.Value.Teams[3]).Where(m => !m.Egg));
-                        if (!Gen7)
-                            Conditions = await ReadConditions(window, table.Value.Manager);
                         foreach (var m in table.Value.Teams[0])
                         {
                             int idx = Party.FindIndex(p => p.Personality == m.Personality);

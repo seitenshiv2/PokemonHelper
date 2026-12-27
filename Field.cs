@@ -60,7 +60,7 @@ partial class PanelWindow
         if (records.Length == 0)
         {
             manualWeather = null;
-            manualPlayer = manualRival = null;
+            manualPlayer = manualRival = default;
             inspecting = null;
             picked = pinned = marker = null;
             theirs.Clear();

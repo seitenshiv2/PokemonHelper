@@ -201,6 +201,8 @@ static class Tests
                                 0x8000488 => GetBytes(0x9000000),
                                 0x9000084 => [.. GetBytes(0x9000100), 0, 0, 0, 0],
                                 0x9000100 => species == 0 ? "DllField\0\0"u8.ToArray() : "DllBattle\0"u8.ToArray(),
+                                0x90ACEE8 => new uint[] { 0xe59f2014, 0xe0800200, 0xe0820200, 0xe7900201, 0xe3500000, 0x13a00001, 0xe12fff1e, 0x9200000 }.SelectMany(GetBytes).ToArray(),
+                                0x9200000 => screenData,
                                 _ when a == active => GetBytes((ushort)species),
                                 _ when a == party => Fixture(1, 10, 0, (int)b),
                                 0x081F0000 or 0x30000000 => BattleWindow(species, a == 0x30000000),
@@ -225,6 +227,10 @@ static class Tests
                     int expected = species == 26 && active > 0x30000000 ? 10100 : species is 25 or 6 or 26 ? species : 0;
                     if ((await poll).Id != expected)
                         return 6;
+                    if (active == 0x084208C8 && expected > 0 &&
+                        (reader.Conditions.Player != new Screens(true, false) ||
+                         reader.Conditions.Rival != new Screens(false, true)))
+                        return 57;
                     if (reader.Opponents.Count != (species == 25 ? 2 : species == 6 ? 3 : expected > 0 ? 1 : 0))
                         return 26;
                     if (expected > 0 && (reader.Opponent?.Hp != 30 || reader.Opponent.Stats?.SpD != 45))

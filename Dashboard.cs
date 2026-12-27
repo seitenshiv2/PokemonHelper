@@ -239,7 +239,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.5.0", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.5.1", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -396,7 +396,7 @@ partial class PanelWindow : Window
         if (enemy == null && target != null)
             Types(target);
         if (enemy != null)
-            Note((format > 1 ? "Red assumes all active foes can target it. " : "") + "Bright blue moves get STAB. Hover for details. Estimates include supported abilities and stat stages. Supported items, weather and screens included. No crits or hazards.");
+            Note((format > 1 ? "Red assumes all active foes can target it. " : "") + "Blue moves get STAB. Purple damage includes Reflect or Light Screen. Hover for details. Estimates include supported abilities and stat stages. Supported items, weather and screens included. No crits or hazards.");
     }
 
     string? Knockout(Member p, Mon? shown)
@@ -533,7 +533,7 @@ partial class PanelWindow : Window
                     "Immune" => "Immune",
                     _ => "Unknown"
                 };
-            var range = Center(damage, Ink);
+            var range = Center(damage, calc?.Screen == null ? Ink : "#C8ACFF");
             var chance = Center(ko, color);
             range.ToolTip = null;
             chance.ToolTip = null;
@@ -752,6 +752,24 @@ partial class PanelWindow : Window
             Item = 538
         };
         conditions = new(Weather.Sun, 4, new Screens(false, false), new Screens(false, true));
+        if (Hit(party[2], drowzee, 352, false).Screen != "Light Screen" ||
+            Hit(drowzee, party[2], 352, true).Screen != null)
+            return 54;
+        manualRival = new(true, null);
+        if (Hit(party[2], drowzee, 98, false).Screen != "Reflect" ||
+            Hit(party[2], drowzee, 352, false).Screen != "Light Screen")
+            return 55;
+        conditions = conditions with
+        {
+            Rival = new Screens(false, false)
+        };
+        if (Hit(party[2], drowzee, 352, false).Screen != null)
+            return 56;
+        manualRival = default;
+        conditions = conditions with
+        {
+            Rival = new Screens(false, true)
+        };
         enemyTeam = [drowzee, mime, machoke, third];
         foreach (int width in new[] { 211, 326 })
         {
