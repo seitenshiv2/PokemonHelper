@@ -277,7 +277,7 @@ static class Tests
                         return 57;
                     if (reader.Opponents.Count != (species == 25 ? 2 : species == 6 ? 3 : expected > 0 ? 1 : 0))
                         return 26;
-                    if (expected > 0 && (reader.Opponent?.Hp != 30 || reader.Opponent.Stats?.SpD != 45))
+                    if (expected > 0 && (reader.Opponent?.Nature != "Jolly" || reader.Opponent.Hp != 30 || reader.Opponent.Stats?.SpD != 45))
                         return 19;
                     if (expected > 0 && !reader.Gen7 && (!reader.Opponent!.Current().Types.SequenceEqual(new[] { 1 }) ||
                         reader.Opponent.Stats?.Atk != 60 || reader.Opponent.Stats.Stage(0) != 1))
@@ -285,7 +285,7 @@ static class Tests
                     if (expected > 0 && (reader.Opponent!.LiveMoves != (species != 26) ||
                         !reader.Opponent.Moves.SequenceEqual(new[] { species == 26 ? 157 : 85, 0, 0, 0 })))
                         return 25;
-                    if (species >= 0 && (reader.Party.Count != 1 || reader.Party[0].Hp != 30 ||
+                    if (species >= 0 && (reader.Party.Count != 1 || reader.Party[0].Nature != "Jolly" || reader.Party[0].Hp != 30 ||
                         !reader.Party[0].Moves.SequenceEqual(new[] { 157, 0, 0, 0 })))
                         return 11;
                 }
@@ -409,11 +409,12 @@ static class Tests
         GetBytes(seed).CopyTo(result, 0);
         GetBytes((ushort)species).CopyTo(result, 176);
         GetBytes(pid).CopyTo(result, 192);
+        result[196] = 13; // Jolly
         result[197] = (byte)(form << 3);
         result[146] = 157;
         result[148] = 55;
         result[154] = 3;
-        GetBytes((ushort)(species + pid + (form << 11) + 157 + 55 + 3)).CopyTo(result, 6);
+        GetBytes((ushort)(species + pid + result[196] + (form << 11) + 157 + 55 + 3)).CopyTo(result, 6);
         result[348] = 15;
         result[352] = 30;
         result[354] = 50;

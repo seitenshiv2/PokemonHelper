@@ -21,6 +21,10 @@ internal sealed partial class Reader
     internal record Member(int Species, int Form, uint Personality, int MaxHp, int Hp, bool Egg, int[] Moves)
     {
         public int Id => FormId(Species, Form);
+        public string? Nature
+        {
+            get; init;
+        }
         public Stats? Stats
         {
             get; init;
@@ -56,6 +60,14 @@ internal sealed partial class Reader
         }
         public string AbilityName => Abilities.GetValueOrDefault(Ability, "");
     }
+    static readonly string[] Natures =
+    [
+        "Hardy", "Lonely", "Brave", "Adamant", "Naughty",
+        "Bold", "Docile", "Relaxed", "Impish", "Lax",
+        "Timid", "Hasty", "Serious", "Jolly", "Naive",
+        "Modest", "Mild", "Quiet", "Bashful", "Rash",
+        "Calm", "Gentle", "Sassy", "Careful", "Quirky"
+    ];
     static readonly Dictionary<int, string> Abilities = Mon.Rows("abilities").ToDictionary(r => int.Parse(r[0]), r => r[1]);
     static readonly string[] Items = Mon.Rows("items").Select(r => string.Join(",", r)).ToArray();
     internal record Lineup(int Count, uint[] Allies, uint[] Enemies);
@@ -114,6 +126,7 @@ internal sealed partial class Reader
             ToUInt16(data[0x160..]), (data[blockB + 55] & 0x40) != 0, moves)
         {
             Ability = data[start + 12],
+            Nature = data[start + 20] < Natures.Length ? Natures[data[start + 20]] : null,
             Item = ToUInt16(data[(start + 2)..]),
             Stats = new Stats(data[0x15C], ToUInt16(data[0x164..]), ToUInt16(data[0x166..]),
                 ToUInt16(data[0x16A..]), ToUInt16(data[0x16C..]), friendship, (data[0x158] & 16) != 0, ToUInt16(data[0x168..]))

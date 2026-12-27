@@ -524,6 +524,13 @@ partial class PanelWindow : Window
         ability.Margin = new Thickness(6, 3, 0, 0);
         Describe(ability, m, true);
         identity.Children.Add(ability);
+        if (m.Nature is { } nature)
+        {
+            var labelNature = T(nature, 11, Muted);
+            labelNature.Margin = new Thickness(6, 3, 0, 0);
+            labelNature.ToolTip = $"{nature} nature";
+            identity.Children.Add(labelNature);
+        }
         info.Children.Add(Line(identity, T($"{m.Hp}/{m.MaxHp}", 11, Ink, true)));
         info.Children.Add(Hp(m));
         var heldItem = T(m.ItemName, 10, m.Item > 0 ? Gold : Muted);
