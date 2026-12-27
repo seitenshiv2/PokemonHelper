@@ -47,6 +47,8 @@ partial class PanelWindow
     {
         int index = member.Egg ? 1033 : member.Id switch
         {
+            10068 => 1367, // Mega Gallade
+            10073 => 1325, // Mega Pidgeot
             10004 => 1075,
             10005 => 1076,
             10006 => 1086,

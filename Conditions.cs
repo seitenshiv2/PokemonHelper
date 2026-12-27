@@ -251,8 +251,16 @@ partial class PanelWindow
         page.Children.Add(strip);
         if (enemyTeam.FirstOrDefault(p => p.Personality == inspecting) is { } chosen)
         {
-            Note($"{Get(chosen).Name} · {chosen.ItemName} · {chosen.AbilityName}\n" +
-                string.Join(" · ", chosen.Moves.Where(m => m > 0).Select(Damage.MoveName)));
+            var details = new WrapPanel();
+            details.Children.Add(T(Get(chosen).Name + "  ", 11, Pink, true));
+            var item = T(chosen.ItemName + "  ", 11, Gold);
+            var ability = T(chosen.AbilityName, 11, Blue);
+            Describe(item, chosen, false);
+            Describe(ability, chosen, true);
+            details.Children.Add(item);
+            details.Children.Add(ability);
+            page.Children.Add(details);
+            Note(string.Join(" · ", chosen.Moves.Where(m => m > 0).Select(Damage.MoveName)));
         }
     }
 }

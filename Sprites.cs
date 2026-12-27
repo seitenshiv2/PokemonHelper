@@ -60,7 +60,7 @@ internal static class Sprites
         int width = Number(decoder.Metadata, "/logscrdesc/Width", decoder.Frames[0].PixelWidth);
         int height = Number(decoder.Metadata, "/logscrdesc/Height", decoder.Frames[0].PixelHeight);
         if (width is < 1 or > 512 || height is < 1 or > 512 || decoder.Frames.Count > 300 ||
-            (long)width * height * decoder.Frames.Count > 4_000_000)
+            (long)width * height * decoder.Frames.Count > 5_100_000)
             throw new InvalidDataException();
         var frames = new List<BitmapSource>();
         var delays = new List<int>();
@@ -101,7 +101,10 @@ internal static class Sprites
     {
         if (member.Egg || !Directory.Exists(root))
             return;
-        var file = new[] { member.Id.ToString(), names[member.Species - 1], member.Species.ToString() }
+        string[] candidates = member.Id is 10068 or 10073 && File.Exists(Path.Combine(AppContext.BaseDirectory, "party.png"))
+            ? [member.Id.ToString(), names[member.Species - 1] + "-mega"]
+            : [member.Id.ToString(), names[member.Species - 1], member.Species.ToString()];
+        var file = candidates
             .Select(n => Path.Combine(root, n + ".gif")).FirstOrDefault(File.Exists);
         if (file == null)
             return;

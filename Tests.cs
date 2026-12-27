@@ -20,6 +20,39 @@ static class Tests
                Mon.All[34].Factor(16) != 0 || Mon.All[80].Factor(17) != 1)
                 return 3;
 
+            var charizard = new Reader.Member(6, 0, 1, 100, 100, false, [53]) { Item = 660 };
+            var megaX = charizard with
+            {
+                Form = 1
+            };
+            var megaY = charizard with
+            {
+                Form = 2
+            };
+            if (charizard.Id != 6 || megaX.Id != 10034 || megaY.Id != 10035 ||
+                megaX.Current().Factor(5) != 2 || megaY.Current().Factor(5) != 0 ||
+                (charizard with
+                {
+                    Species = 257,
+                    Form = 1
+                }).Current().Name != "Mega Blaziken")
+                return 60;
+            var megas = Mon.All.Where(m => m.Name.StartsWith("Mega ", StringComparison.Ordinal)).ToArray();
+            if (megas.Length != 48)
+                return 61;
+            foreach (var mega in megas)
+            {
+                string species = mega.Name[5..].Split(' ')[0];
+                var original = Mon.All.First(m => m.Name == species);
+                int form = mega.Name.EndsWith(" Y", StringComparison.Ordinal) ? 2 : 1;
+                if ((charizard with
+                {
+                    Species = original.Id,
+                    Form = form
+                }).Id != mega.Id)
+                    return 62;
+            }
+
             var attacker = new Reader.Member(74, 0, 1, 120, 120, false, [157]) { Stats = new Stats(50, 100, 100, 100, 100) };
             var target = attacker with
             {

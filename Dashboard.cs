@@ -98,7 +98,38 @@ partial class PanelWindow : Window
         }
     }
 
-    static Grid PartyPortrait(Member member)
+    // PokéAPI flavor text, indexed by the game's item and ability IDs.
+    static readonly Dictionary<(string Kind, int Gen, int Id), string> descriptions =
+        Mon.Rows("descriptions").ToDictionary(
+            row => (row[0], int.Parse(row[1]), int.Parse(row[2])),
+            row => string.Join(",", row.Skip(3)));
+
+    void Describe(FrameworkElement target, Member member, bool ability)
+    {
+        int id = ability ? member.Ability : member.Item;
+        if (id == 0)
+            return;
+        string name = ability ? member.AbilityName : member.ItemName;
+        var key = (ability ? "ability" : "item", gen7 ? 7 : 6, id);
+        var description = descriptions.GetValueOrDefault(key, "Description unavailable for this generation.");
+        var content = new StackPanel { MaxWidth = 245 };
+        content.Children.Add(T(name, 13, ability ? Blue : Gold, true));
+        var body = T(description, 12);
+        body.TextWrapping = TextWrapping.Wrap;
+        body.Margin = new Thickness(0, 4, 0, 0);
+        content.Children.Add(body);
+        target.ToolTip = new ToolTip
+        {
+            Content = content,
+            Background = B(Surface),
+            BorderBrush = B("#454556"),
+            Padding = new Thickness(10)
+        };
+        ToolTipService.SetInitialShowDelay(target, 200);
+        ToolTipService.SetShowDuration(target, 30000);
+    }
+
+    Grid PartyPortrait(Member member)
     {
         var portrait = new Grid();
         var sprite = IconFor(member);
@@ -123,7 +154,7 @@ partial class PanelWindow : Window
         RenderOptions.SetBitmapScalingMode(badge, BitmapScalingMode.HighQuality);
         badge.HorizontalAlignment = HorizontalAlignment.Left;
         badge.VerticalAlignment = VerticalAlignment.Top;
-        badge.ToolTip = member.ItemName;
+        Describe(badge, member, false);
         portrait.Children.Add(badge);
         return portrait;
     }
@@ -239,7 +270,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.5.2", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.6.0", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -491,11 +522,13 @@ partial class PanelWindow : Window
         identity.Children.Add(name);
         var ability = T(m.AbilityName, 11, accent, true);
         ability.Margin = new Thickness(6, 3, 0, 0);
-        ability.ToolTip = "Ability · " + m.AbilityName;
+        Describe(ability, m, true);
         identity.Children.Add(ability);
         info.Children.Add(Line(identity, T($"{m.Hp}/{m.MaxHp}", 11, Ink, true)));
         info.Children.Add(Hp(m));
-        tags.Children.Add(T(m.ItemName, 10, m.Item > 0 ? "#FFD17A" : Muted));
+        var heldItem = T(m.ItemName, 10, m.Item > 0 ? Gold : Muted);
+        Describe(heldItem, m, false);
+        tags.Children.Add(heldItem);
         info.Children.Add(tags);
         var portrait = new DockPanel { Margin = M(3) };
         var sprite = IconFor(m, 48);

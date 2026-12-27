@@ -18,7 +18,7 @@ record Mon(int Id, string Name, int[] Types)
             yield return line.Split(',');
     }
     public static readonly Mon[] All = Rows("dex").Select(r => new Mon(int.Parse(r[0]),
-        CultureInfo.InvariantCulture.TextInfo.ToTitleCase(r[1].Replace("-mega", " • mega").Replace('-', ' '))
+        CultureInfo.InvariantCulture.TextInfo.ToTitleCase(System.Text.RegularExpressions.Regex.Replace(r[1], @"^(.+)-mega(-[xy])?$", "mega-$1$2").Replace('-', ' '))
         .Replace("Mr Mime", "Mr. Mime").Replace("Farfetchd", "Farfetch’d").Replace("Flabebe", "Flabébé")
         .Replace("Mime Jr", "Mime Jr.").Replace("Ho Oh", "Ho-Oh").Replace("Porygon Z", "Porygon-Z"),
         r.Skip(2).Select(int.Parse).ToArray())).ToArray();
