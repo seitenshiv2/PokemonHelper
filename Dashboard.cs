@@ -239,7 +239,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.5.1", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.5.2", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -768,7 +768,8 @@ partial class PanelWindow : Window
         manualRival = default;
         conditions = conditions with
         {
-            Rival = new Screens(false, true)
+            Player = new Screens(true, false, 3),
+            Rival = new Screens(false, true, null, 2)
         };
         enemyTeam = [drowzee, mime, machoke, third];
         foreach (int width in new[] { 211, 326 })

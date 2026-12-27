@@ -75,6 +75,17 @@ static class Tests
             if (Reader.ParseSide(screenData, 0) != new Screens(true, false) ||
                Reader.ParseSide(screenData, 0x110) != new Screens(false, true))
                 return 50;
+            screenData[0] = 8 << 3;
+            screenData[16] = 3 << 3;
+            screenData[0x110] = 1 << 3;
+            screenData[0x120] = 5 << 3;
+            if (Reader.ParseSide(screenData, 0) != new Screens(true, true, 8, 3) ||
+                Reader.ParseSide(screenData, 0x110) != new Screens(true, true, 1, 5))
+                return 58;
+            screenData[0x110] = 0;
+            screenData[0x120] = 4 << 3;
+            if (Reader.ParseSide(screenData, 0x110) != new Screens(false, true, null, 4))
+                return 59;
             byte[] skyData = new byte[0x520];
             skyData[0x511] = skyData[0x171] = 1;
             skyData[0x514] = 4;
@@ -228,8 +239,8 @@ static class Tests
                     if ((await poll).Id != expected)
                         return 6;
                     if (active == 0x084208C8 && expected > 0 &&
-                        (reader.Conditions.Player != new Screens(true, false) ||
-                         reader.Conditions.Rival != new Screens(false, true)))
+                        (reader.Conditions.Player != new Screens(true, true, 8, 3) ||
+                         reader.Conditions.Rival != new Screens(false, true, null, 4)))
                         return 57;
                     if (reader.Opponents.Count != (species == 25 ? 2 : species == 6 ? 3 : expected > 0 ? 1 : 0))
                         return 26;

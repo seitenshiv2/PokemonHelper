@@ -64,15 +64,20 @@ internal static class Gear
     }
 }
 
-internal readonly record struct Screens(bool Reflect, bool LightScreen)
+internal readonly record struct Screens(bool Reflect, bool LightScreen, int? ReflectTurns = null, int? LightScreenTurns = null)
 {
-    public override string ToString() => (Reflect, LightScreen) switch
+    public override string ToString()
     {
-        (true, true) => "Reflect + Light Screen",
-        (true, false) => "Reflect",
-        (false, true) => "Light Screen",
-        _ => "None"
-    };
+        static string Timer(int? turns) => turns.HasValue ? $"{turns}t" : "?";
+        if (!Reflect && !LightScreen)
+            return "–";
+        var labels = new List<string>();
+        if (Reflect)
+            labels.Add($"Reflect {Timer(ReflectTurns)}");
+        if (LightScreen)
+            labels.Add($"Light Screen {Timer(LightScreenTurns)}");
+        return string.Join(" · ", labels);
+    }
 }
 internal readonly record struct BattleConditions(Weather? Sky, int Turns, Screens? Player, Screens? Rival);
 internal sealed partial class Reader
@@ -98,8 +103,20 @@ internal sealed partial class Reader
         return table >= 0x08000000 && table < 0x3ffffde0 && table % 4 == 0 ? table : 0;
     }
     // TeamEffectKind entries 0 and 1 are Reflect and Light Screen.
-    internal static Screens ParseSide(byte[] data, int start) => new(
-        BitConverter.ToUInt32(data, start) != 0, BitConverter.ToUInt32(data, start + 16) != 0);
+    internal static Screens ParseSide(byte[] data, int start)
+    {
+        // Gen6 Studio battle/constant/status_data.h and AddTeamEffectMutation.
+        // Only turn-based durations have a countdown in bits 3 through 8.
+        static int? Turns(uint status)
+        {
+            int kind = (int)(status & 7);
+            int remaining = (int)((status >> 3) & 63);
+            return kind is 0 or 3 && remaining is >= 1 and <= 8 ? remaining : null;
+        }
+        uint reflect = BitConverter.ToUInt32(data, start);
+        uint light = BitConverter.ToUInt32(data, start + 16);
+        return new(reflect != 0, light != 0, Turns(reflect), Turns(light));
+    }
     internal static (Weather?, int) ReadSky(byte[] window, int manager)
     {
         // Server team block + 0xE8. The adjacent client block mirrors the
@@ -139,7 +156,9 @@ partial class PanelWindow
         {
             if (live == null && this == default)
                 return null;
-            return new(Reflect ?? live?.Reflect ?? false, LightScreen ?? live?.LightScreen ?? false);
+            return new(Reflect ?? live?.Reflect ?? false, LightScreen ?? live?.LightScreen ?? false,
+                Reflect == null ? live?.ReflectTurns : null,
+                LightScreen == null ? live?.LightScreenTurns : null);
         }
     }
     ScreenOverrides manualPlayer, manualRival;
@@ -159,17 +178,24 @@ partial class PanelWindow
             sky += " " + conditions.Turns + "t";
         if (Sky == Weather.Clear && (manualWeather ?? conditions.Sky) > Weather.Clear)
             sky += " (blocked)";
-        string SideText(Screens? side) => side switch
-        {
-            null => "?", { Reflect: true, LightScreen: true } => "R + LS", { Reflect: true } => "R", { LightScreen: true } => "LS",
-            _ => "–"
-        };
         var home = Home;
         var away = Away;
         bool custom = manualWeather != null || manualPlayer != default || manualRival != default;
-        var button = Button((showField ? "▾ " : "▸ ") + (custom ? "Manual · " : "") + sky + "    You " + SideText(home) + "    Foe " + SideText(away),
-            () => { showField = !showField; Render(); }, custom);
-        button.ToolTip = "R = Reflect, LS = Light Screen. ? means unverified. Click to adjust.";
+        var summary = new StackPanel();
+        summary.Children.Add(Center((showField ? "▾ " : "▸ ") + (custom ? "Manual · " : "") + sky));
+        void AddSide(string name, Screens? side, string color)
+        {
+            var text = T($"{name}   {side?.ToString() ?? "?"}", 11, color, true);
+            text.TextWrapping = TextWrapping.Wrap;
+            summary.Children.Add(text);
+        }
+        if (home != default(Screens) || away != default(Screens))
+        {
+            AddSide("You", home, Blue);
+            AddSide("Foe", away, Pink);
+        }
+        var button = Click(summary, () => { showField = !showField; Render(); }, custom ? "#413562" : "#25252F");
+        button.ToolTip = "t = turns left. ? means unverified. Click to adjust.";
         page.Children.Add(button);
         if (!showField)
             return;
