@@ -72,6 +72,52 @@ static class Tests
             {
                 Species = 96
             };
+            var swimmer = frog with
+            {
+                Ability = 33,
+                Stats = normal.Stats! with
+                {
+                    Speed = 80
+                }
+            };
+            var rival = normal with
+            {
+                Stats = normal.Stats! with
+                {
+                    Speed = 70
+                }
+            };
+            var rain = new Modifiers(Weather.Rain);
+            var boostedSpeed = swimmer.Stats.Adjust([6, 6, 6, 6, 7], false);
+            if (Damage.WeatherStats(swimmer, boostedSpeed, Weather.Rain, false).Speed != 240 ||
+                Damage.WeatherStats(swimmer, boostedSpeed, Weather.Clear, false).Speed != 120 ||
+                Damage.WeatherStats(rival, rival.Stats, Weather.Rain, false).Speed != 70)
+                return 63;
+            int clearBall = Damage.Calculate(swimmer, rival, 486, false).High;
+            int rainBall = Damage.Calculate(swimmer, rival, 486, false, field: rain).High;
+            if (clearBall == 0 || rainBall <= clearBall ||
+                Damage.Calculate(swimmer, rival with
+                {
+                    Ability = 13
+                }, 486, false, field: rain).High != clearBall ||
+                Damage.Calculate(rival, swimmer, 360, false, field: rain).High <= Damage.Calculate(rival, swimmer, 360, false).High)
+                return 64;
+            foreach (var (abilityId, weather) in new[] { (33, Weather.HeavyRain), (34, Weather.Sun), (146, Weather.Sand), (202, Weather.Hail) })
+                if (Damage.WeatherStats(swimmer with
+                {
+                    Ability = abilityId
+                }, swimmer.Stats, weather, true).Speed != 160)
+                    return 65;
+            if (Damage.WeatherStats(swimmer with
+            {
+                Ability = 94
+            }, swimmer.Stats, Weather.Sun, false).SpA != 150 ||
+                Damage.WeatherStats(attacker, attacker.Stats!, Weather.Sand, false).SpD != 150 ||
+                Damage.EffectiveSpeed(swimmer with
+                {
+                    Item = 287
+                }, Damage.WeatherStats(swimmer, swimmer.Stats, Weather.Rain, false)) != 240)
+                return 66;
             var sunny = new Modifiers(Weather.Sun);
             if (Damage.Calculate(frog, normal, 352, false, field: sunny).High != 21 ||
                Damage.Calculate(frog, normal, 352, false, field: new(Weather.Rain)).High != 63 ||

@@ -189,6 +189,52 @@ internal static class Damage
     static readonly HashSet<int> Nearby = [57, 89, 120, 153, 222, 435, 436, 482, 485, 523, 545, 570, 572, 586, 664, 693, 720];
     static readonly HashSet<int> AllFoes = [13, 51, 59, 75, 129, 145, 157, 181, 196, 239, 257, 284, 304, 314, 323, 330, 510, 522, 527, 547, 549, 555, 574, 591, 605, 614, 615, 616, 618, 619, 687, 691, 704, 728];
     public static bool Spread(int id, int enemies, int allies) => AllFoes.Contains(id) ? enemies > 1 : Nearby.Contains(id) && enemies + allies > 2;
+    internal static Stats WeatherStats(Reader.Member member, Stats stats, Weather sky, bool gen7)
+    {
+        bool sun = sky is Weather.Sun or Weather.HarshSun;
+        bool doubleSpeed = member.Ability switch
+        {
+            33 => sky is Weather.Rain or Weather.HeavyRain, // Swift Swim
+            34 => sun, // Chlorophyll
+            146 => sky == Weather.Sand, // Sand Rush
+            202 => gen7 && sky == Weather.Hail, // Slush Rush
+            _ => false
+        };
+        bool rockBoost = sky == Weather.Sand && member.Current().Types.Contains(6);
+        return stats with
+        {
+            Speed = doubleSpeed ? stats.Speed * 2 : stats.Speed,
+            SpA = sun && member.Ability == 94 ? Mod(stats.SpA, 6144) : stats.SpA,
+            SpD = rockBoost ? Mod(stats.SpD, 6144) : stats.SpD
+        };
+    }
+
+    internal static double SpeedItemMultiplier(Reader.Member member) => member.Equipped switch
+    {
+        287 => 1.5, // Choice Scarf
+        215 or 278 or >= 289 and <= 294 => 0.5, // Macho Brace, Iron Ball, Power items
+        _ => 1
+    };
+
+    internal static int EffectiveSpeed(Reader.Member member, Stats adjusted) =>
+        adjusted.Speed <= 0 ? 0 : Math.Max(1, (int)(adjusted.Speed * SpeedItemMultiplier(member)));
+
+    static int SpeedPower(int move, int attacker, int defender)
+    {
+        if (attacker <= 0 || defender <= 0)
+            return 0;
+        if (move == 360)
+            return Math.Min(150, 25 * defender / attacker + 1);
+        return (attacker / defender) switch
+        {
+            >= 4 => 150,
+            3 => 120,
+            2 => 80,
+            1 => 60,
+            _ => 40
+        };
+    }
+
     public static Estimate Calculate(Reader.Member user, Reader.Member foe, int id, bool gen7, bool spread = false, Modifiers field = default)
     {
         if (!moves.TryGetValue(id, out var m))
@@ -205,6 +251,8 @@ internal static class Damage
         bool sash = (def == 5 || held == 275) && foe.Hp == foe.MaxHp;
         int power = id switch
         {
+            360 or 486 => SpeedPower(id, EffectiveSpeed(user, WeatherStats(user, a, sky, gen7)),
+                EffectiveSpeed(foe, WeatherStats(foe, d, sky, gen7))),
             216 => Math.Max(1, a.Friendship * 2 / 5),
             218 => Math.Max(1, (255 - a.Friendship) * 2 / 5),
             284 or 323 => Math.Max(1, 150 * user.Hp / user.MaxHp),
@@ -228,8 +276,8 @@ internal static class Damage
         if (factor == 0)
             return new(m.Name, "Immune");
         bool physical = m.Category == 2;
-        var offense = def == 109 ? a.BaseStats ?? a : a;
-        var guard = ability == 109 ? d.BaseStats ?? d : d;
+        var offense = WeatherStats(user, def == 109 ? a.BaseStats ?? a : a, sky, gen7);
+        var guard = WeatherStats(foe, ability == 109 ? d.BaseStats ?? d : d, sky, gen7);
         int attack = id == 492 ? d.Atk : physical ? offense.Atk : offense.SpA;
         bool hitsDefense = physical || id is 473 or 540 or 548;
         int defense = hitsDefense ? guard.Def : guard.SpD;
@@ -259,7 +307,6 @@ internal static class Damage
             129 when user.Hp * 2 <= user.MaxHp => 2048,
             199 when type == 11 => 8192,
             200 when type == 9 => 6144,
-            94 when sun && !physical => 6144,
             _ => pinch ? 6144 : 4096
         };
         if ((def == 47 && type is 10 or 15) || (def == 199 && type == 10))
@@ -270,8 +317,6 @@ internal static class Damage
         if ((item == 236 && user.Species == 25) || (item == 258 && physical && user.Species is 104 or 105) ||
             (item == 226 && !physical && user.Species == 366))
             attack *= 2;
-        if (!hitsDefense && sky == Weather.Sand && target.Types.Contains(6))
-            defense = Mod(defense, 6144);
         if ((held == 538 && Gear.CanEvolve(foe.Species, gen7)) || (held == 640 && !hitsDefense))
             defense = Mod(defense, 6144);
         if (held == 227 && !hitsDefense && foe.Species == 366)

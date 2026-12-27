@@ -270,7 +270,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.6.0", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.7.0", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -613,7 +613,10 @@ partial class PanelWindow : Window
         {
             var grid = new UniformGrid { Rows = 1, Columns = 6, Margin = new Thickness(0, 5, 0, 0) };
             string[] labels = ["HP", "ATK", "DEF", "SPA", "SPD", "SPE"];
-            int[] values = [m.MaxHp, stats.Atk, stats.Def, stats.SpA, stats.SpD, stats.Speed];
+            var adjusted = Damage.WeatherStats(m, stats, Sky, gen7);
+            int speed = Damage.EffectiveSpeed(m, adjusted);
+            int[] values = [m.MaxHp, stats.Atk, stats.Def, adjusted.SpA, adjusted.SpD, speed];
+            int[] original = [m.MaxHp, stats.Atk, stats.Def, stats.SpA, stats.SpD, stats.Speed];
             for (int i = 0; i < 6; i++)
             {
                 int stage = i == 0 ? 0 : stats.Stage(i - 1);
@@ -623,6 +626,21 @@ partial class PanelWindow : Window
                 cell.Children.Add(Center(values[i] > 0 ? values[i].ToString() : "—", stage == 0 ? Ink : color, 12));
                 if (stage != 0)
                     cell.Children.Add(Center(stage.ToString("+0;-0"), color, 10));
+                if (values[i] != original[i])
+                {
+                    string effect = i == 4 ? "Sandstorm" : m.AbilityName;
+                    double multiplier = 1.5;
+                    if (i == 5)
+                    {
+                        bool boosted = adjusted.Speed != stats.Speed;
+                        multiplier = (boosted ? 2 : 1) * Damage.SpeedItemMultiplier(m);
+                        if (speed != adjusted.Speed)
+                            effect = boosted ? $"{effect} + {m.ItemName}" : m.ItemName;
+                    }
+                    var bonus = Center($"×{multiplier:0.##}", Blue, 10);
+                    bonus.ToolTip = $"{effect} · {original[i]} → {values[i]}";
+                    cell.Children.Add(bonus);
+                }
                 grid.Children.Add(cell);
             }
             card.Children.Add(grid);

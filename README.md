@@ -4,11 +4,14 @@ An always-on-top Windows widget for Pokémon X/Y, Omega Ruby/Alpha Sapphire, Sun
 
 ## Install
 
-1. [Download Pokémon Helper for Windows x64](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.6.0/PokemonHelper-v2.6.0-win-x64.zip). The ZIP includes .NET, sprites and item icons.
+1. [Download Pokémon Helper for Windows x64](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.7.0/PokemonHelper-v2.7.0-win-x64.zip). The ZIP includes .NET, sprites and item icons.
 2. Extract the entire ZIP and open `PokemonHelper.exe`. Keep the extracted files together.
 3. Enable RPC in Azahar and start your game. The widget reads battle data through `127.0.0.1:45987`.
 
 ## Features
+
+- Natures beside abilities on both battle cards
+- Weather-adjusted stats and speed-based damage for Electro Ball and Gyro Ball
 
 - Live party and opponent tracking, automatic switches, singles, doubles and triples
 - Type matchups, offline species search and switch-in comparisons
