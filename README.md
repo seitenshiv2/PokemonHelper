@@ -2,11 +2,16 @@
 
 An always-on-top Windows widget for Pokémon X/Y, Omega Ruby/Alpha Sapphire, Sun/Moon and Ultra Sun/Ultra Moon on Azahar.
 
-## Install
+## Download for Windows x64
 
-1. [Download Pokémon Helper for Windows x64](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.7.0/PokemonHelper-v2.7.0-win-x64.zip). The ZIP includes .NET, sprites and item icons.
-2. Extract the entire ZIP and open `PokemonHelper.exe`. Keep the extracted files together.
-3. Enable RPC in Azahar and start your game. The widget reads battle data through `127.0.0.1:45987`.
+**[Download PokemonHelper.exe](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.7.0/PokemonHelper.exe)** · Recommended
+
+1. Double-click `PokemonHelper.exe`. The first launch may take a moment while .NET unpacks the bundled files.
+2. Enable RPC in Azahar and start your game. Pokémon Helper reads battle data through `127.0.0.1:45987`.
+
+**[Download the ZIP instead](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.7.0/PokemonHelper-v2.7.0-win-x64.zip)** if you want direct access to the sprites and item icons. Extract the entire ZIP and run `PokemonHelper.exe` from the extracted folder.
+
+Both downloads include .NET 8 and all artwork.
 
 ## Features
 
