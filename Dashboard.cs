@@ -294,7 +294,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.9.2", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.9.3", 13, Ink, true));
         handle.ToolTip = "Drag to move";
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
@@ -349,6 +349,10 @@ partial class PanelWindow : Window
         live.Width = 47;
         head.Children.Add(Line(field, live));
         head.Children.Add(tabs);
+        scroll.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("/PokemonHelper;component/ScrollBar.xaml", UriKind.Relative)
+        });
         scroll.Content = page;
         root.Children.Add(scroll);
         query.TextChanged += (_, _) =>
@@ -394,7 +398,7 @@ partial class PanelWindow : Window
                 connection = e is InvalidDataException ? "Invalid RPC response" : "Offline · Check Azahar RPC";
             }
             static string Key(Member? m) => m == null ? "-" : m + string.Join(',', m.Moves);
-            string key = connection + loggedTurn + conditions + target?.Id + Key(foe) + picked + string.Join(",", ours) + "|" + string.Join(",", theirs) + string.Join(";", party.Concat(roster).Concat(enemyTeam).Select(Key));
+            string key = connection + wild + dusk + throws.Count + "|" + throws.Automatic + loggedTurn + conditions + target?.Id + Key(foe) + picked + string.Join(",", ours) + "|" + string.Join(",", theirs) + string.Join(";", party.Concat(roster).Concat(enemyTeam).Select(Key));
             if (last != key && !closed)
             {
                 last = key;
@@ -917,6 +921,23 @@ partial class PanelWindow : Window
                 yield return child;
     }
 
+    bool CheckScrollBar()
+    {
+        var root = (FrameworkElement)Content;
+        page.Children.Add(new Border { Height = 1800 });
+        root.Measure(new Size(211, 450));
+        root.Arrange(new Rect(0, 0, 211, 450));
+        root.UpdateLayout();
+        if (scroll.Template.FindName("PART_VerticalScrollBar", scroll) is not ScrollBar bar ||
+            bar.ActualWidth != 12 || bar.Track is not { Thumb: { } thumb } track ||
+            thumb.Template.FindName("Grip", thumb) is not Border grip || grip.ActualWidth != 6 ||
+            thumb.ActualWidth < 12 || track.ValueFromDistance(0, 10) <= 0)
+            return false;
+        scroll.ScrollToVerticalOffset(100);
+        scroll.UpdateLayout();
+        return scroll.VerticalOffset > 0 && track.Value == scroll.VerticalOffset;
+    }
+
     bool CheckKnockout(Member sample)
     {
         var lapras = sample with
@@ -1019,6 +1040,24 @@ partial class PanelWindow : Window
         SyncField([mime, machoke], mime, 122, new Reader.Lineup(2, [28, 2], [122, 67]));
         if (format != 2 || ours.Count != 2)
             return 37;
+        var doubles = new Reader.Lineup(2, [28, 2], [122, 67], 28);
+        void Command(uint? id) => SyncField([mime, machoke], mime, 122, doubles with
+        {
+            Choosing = id
+        });
+        Command(28);
+        if (Ally != party[0])
+            return 84;
+        Command(2);
+        if (Ally != party[1])
+            return 85;
+        picked = 657;
+        Command(2);
+        if (Ally != party[2])
+            return 86;
+        Command(28);
+        if (Ally != party[0])
+            return 87;
         var drowzee = Make(96, 73, [29, 139, 96, 60], new Stats(26, 32, 31, 31, 61, 100, Speed: 27)) with
         {
             Ability = 15
@@ -1113,6 +1152,8 @@ partial class PanelWindow : Window
             return 82;
         enemyTeam = [drowzee, mime, machoke, third];
         Choose(0);
+        if (!CheckCatch(drowzee))
+            return 89;
         if (!CheckTools(drowzee))
             return 80;
         var originalParty = party.ToArray();
@@ -1187,6 +1228,8 @@ partial class PanelWindow : Window
                 }
             }
         }
+        if (!CheckScrollBar())
+            return 90;
         query.Text = "rotom wash";
         if (tab != 2 || page.Children.Count < 3)
             return 31;

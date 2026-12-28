@@ -249,6 +249,7 @@ partial class PanelWindow
         {
             if (connection.Contains("Waiting for battle") || connection.StartsWith("Waiting for a Gen"))
             {
+                throws.Observe(null, null);
                 clock.Reset();
                 loggedTurn = null;
                 Observe();
@@ -460,38 +461,284 @@ partial class PanelWindow
             Ailment.Paralysis or Ailment.Burn or Ailment.Poison or Ailment.Toxic => 1.5,
             _ => 1
         };
-        double a = (3d * m.MaxHp - 2 * m.Hp) / (3 * m.MaxHp) * rate * multiplier * status;
-        return Math.Pow(Math.Clamp(a / 255, 0, 1), .75);
+        double hp = (3d * m.MaxHp - 2 * m.Hp) / (3 * m.MaxHp);
+        double a = Math.Floor(hp * rate * multiplier * 4096) / 4096 * status;
+        double shake = Math.Floor(65536 * Math.Pow(Math.Clamp(a / 255, 0, 1), 3d / 16)) / 65536;
+        return Math.Pow(shake, 4);
     }
-    void Catch(Member m)
+    sealed class ThrowCounter
     {
-        if (guide["C" + m.Species].FirstOrDefault() is not { } data)
-            return;
-        int rate = int.Parse(data[2]);
-        Note("Wild targets only · approximate standard catches. Excludes critical captures, special encounters and powers.");
-        var types = m.Current().Types;
-        bool beast = gen7 && m.Species is (>= 793 and <= 799 or >= 803 and <= 806);
-        if (gen7)
+        uint? opponent;
+        int? previous;
+        public int Count
         {
-            var player = Ally?.Stats?.Level ?? 0;
-            var enemy = m.Stats?.Level ?? 100;
-            int levelBall = player >= 4 * enemy ? 8 : player >= 2 * enemy ? 4 : player > enemy ? 2 : 1;
-            void Ball(string label, double bonus, int? adjusted = null) => page.Children.Add(Line(T(label, 11), T($"{CatchOdds(m, adjusted ?? rate, beast && label != "Beast" ? .1 : bonus) * 100:0.#}%", 11, Green, true)));
-            Ball("Beast", beast ? 5 : .1);
-            Ball("Level", levelBall);
-            Ball("Friend", 1);
-            Ball("Lure · fishing", 5);
-            Ball("Love · same species, opposite sex", 8);
-            Ball("Fast · base Speed ≥100", 4);
-            Ball("Moon · Moon Stone family", 4);
-            int weight = int.Parse(data[3]);
-            int adjust = weight < 1000 ? -20 : weight < 2000 ? 0 : weight < 3000 ? 20 : 30;
-            Ball("Heavy", 1, Math.Clamp(rate + adjust, versionGroup == 17 ? 0 : 1, 255));
+            get; private set;
         }
-        foreach (var (name, mult) in new (string, double)[] { ("Poké / Premier / Luxury / Heal", 1), ("Great", 1.5), ("Ultra", 2), ("Quick · first turn", 5), ("Dusk · dark", gen7 ? 3 : 3.5), ("Repeat · caught", gen7 ? 3.5 : 3), ("Net", types.Any(t => t is 7 or 11) ? gen7 ? 3.5 : 3 : 1), ("Dive · fishing / surfing", 3.5), ("Timer · turn 11+", 4), ("Nest", Math.Max(1, (41 - (m.Stats?.Level ?? 100)) / 10d)), ("Master", 255) })
-            page.Children.Add(Line(T(name, 11), T(name == "Master" ? "100%" : $"{CatchOdds(m, rate, beast ? .1 : mult) * 100:0.#}%", 11, Green, true)));
+        public bool Automatic
+        {
+            get; private set;
+        }
+
+        public void Adjust(int delta) => Count = Math.Max(0, Count + delta);
+
+        public void Observe(uint? target, int? remaining)
+        {
+            if (target == null || target != opponent)
+            {
+                opponent = target;
+                previous = null;
+                Count = 0;
+            }
+            Automatic = remaining.HasValue && target.HasValue;
+            if (!Automatic)
+                return;
+            if (previous is int before)
+                Adjust(before - remaining.GetValueOrDefault());
+            previous = remaining;
+        }
     }
 
+    readonly ThrowCounter throws = new();
+
+    void CatchSummary(string summary)
+    {
+        if (compactMode)
+        {
+            Note(summary);
+            return;
+        }
+        var count = T($"Balls thrown · {throws.Count}", 11, Blue, true);
+        var control = Click(count, () => { throws.Adjust(1); Render(); }, Surface, 3);
+        control.MouseRightButtonUp += (_, e) => { e.Handled = true; throws.Adjust(-1); Render(); };
+        control.ToolTip = (throws.Automatic ? "Tracks balls used since monitoring began." : "Manual count · inventory unavailable.") +
+            "\nClick to add one · right-click to subtract one.";
+        var details = T(summary, 11, Muted);
+        details.TextWrapping = TextWrapping.Wrap;
+        details.Margin = new Thickness(0, 0, 4, 0);
+        var row = Line(details, control);
+        row.Margin = M(4);
+        page.Children.Add(row);
+    }
+
+    sealed record BallChoice(string Name, double Chance, string? Condition = null)
+    {
+        public string Percent => Chance switch
+        {
+            >= 1 => "100%",
+            > .9995 => ">99.9%",
+            > 0 and < .0005 => "<0.1%",
+            _ => $"{Chance * 100:0.#}%"
+        };
+    }
+
+    Reader.DuskConditions dusk;
+    bool? duskOverride;
+    bool? DuskBoost => duskOverride ?? dusk.Boost;
+
+    void DuskControl()
+    {
+        string effect = DuskBoost switch
+        {
+            true => gen7 ? "×3" : "×3.5",
+            false => "×1",
+            _ => "?"
+        };
+        var control = Button($"{(duskOverride == null ? dusk.Label : "Manual")} · Dusk {effect}", () =>
+        {
+            duskOverride = duskOverride switch
+            {
+                null => dusk.Boost != true,
+                true when dusk.Boost == null => false,
+                _ => null
+            };
+            Render();
+        }, duskOverride != null);
+        control.ToolTip = "Click to change the Dusk Ball bonus for this encounter. Click through to return to automatic detection.";
+        page.Children.Add(control);
+    }
+
+    List<BallChoice> BallChoices(Member m, int? turn)
+    {
+        List<BallChoice> balls = [];
+        if (m.Hp <= 0 || m.MaxHp < m.Hp || m.Egg || guide["C" + m.Species].FirstOrDefault() is not { } data)
+            return balls;
+        int rate = int.Parse(data[2]);
+        bool beast = gen7 && m.Species is (>= 793 and <= 799 or >= 803 and <= 806);
+        int level = m.Stats?.Level ?? 100;
+        void Add(string name, double bonus, string? condition = null, int? adjusted = null)
+        {
+            if (beast && name != "Beast")
+                bonus = 410d / 4096;
+            balls.Add(new(name, CatchOdds(m, adjusted ?? rate, bonus), condition));
+        }
+
+        Add("Poké", 1);
+        Add("Great", 1.5);
+        Add("Ultra", 2);
+        Add("Quick", turn is null or 1 ? 5 : 1, turn == null ? "first turn" : null);
+        Add("Timer", turn is int n ? Math.Clamp(1 + (n - 1) * 1229d / 4096, 1, 4) : 4, turn == null ? "turn 11+" : null);
+        Add("Net", m.Current().Types.Any(t => t is 7 or 11) ? gen7 ? 3.5 : 3 : 1);
+        Add("Nest", level < 30 ? (41 - level) / 10d : 1);
+        Add("Dusk", DuskBoost == false ? 1 : gen7 ? 3 : 3.5, DuskBoost == null ? "if night or cave" : null);
+        Add("Repeat", gen7 ? 3.5 : 3, "caught before");
+        Add("Dive", 3.5, "on water");
+        if (gen7)
+        {
+            int player = party.FirstOrDefault(p => ours.Contains(p.Personality) && p.Hp > 0)?.Stats?.Level ?? 0;
+            Add("Beast", beast ? 5 : 410d / 4096);
+            Add("Level", player >= 4 * level ? 8 : player >= 2 * level ? 4 : player > level ? 2 : 1);
+            Add("Friend", 1);
+            Add("Lure", 5, "fishing");
+            Add("Love", 8, "same species, opposite sex");
+            Add("Fast", 4, "base Speed ≥100");
+            Add("Moon", m.Species is 30 or 33 or 35 or 39 or 300 or 517 ? 4 : 1);
+            int weight = int.Parse(data[3]);
+            int adjust = weight < 1000 ? -20 : weight < 2000 ? 0 : weight < 3000 ? 20 : 30;
+            Add("Heavy", 1, adjusted: Math.Clamp(rate + adjust, versionGroup == 17 ? 0 : 1, 255));
+        }
+        balls.Add(new("Master", 1, "guaranteed"));
+        return balls.OrderBy(b => b.Condition != null).ThenByDescending(b => b.Chance).ToList();
+    }
+
+    void Catch(Member m)
+    {
+        int? turn = !gen7 && !clock.Relative ? clock.Current : null;
+        var balls = BallChoices(m, turn);
+        if (balls.Count == 0)
+            return;
+        var best = balls[0];
+        string name = Get(m).Name;
+        string status = m.Stats is { Afflicted: true } stats ? $" · {stats.Status}" : "";
+        string summary = $"{name} · {m.Hp}/{m.MaxHp} HP{status}" + (turn == null ? "" : $" · Turn {turn}");
+        var label = Line(T((capture ? "▾ " : "▸ ") + "Catch · " + name, 11, Ink, true),
+            T($"{best.Name} Ball · {best.Percent}", 11, Green, true));
+        var button = Click(label, () => { capture = !capture; Render(); }, "#123B32", 5);
+        button.Margin = new Thickness(1);
+        button.ToolTip = summary + "\nEstimated chance per throw. Click for all balls.";
+        page.Children.Add(button);
+        if (!capture)
+            return;
+        CatchSummary(summary);
+        DuskControl();
+        bool conditional = false;
+        foreach (var ball in balls)
+        {
+            if (ball.Condition != null && !conditional)
+            {
+                Note("Special conditions");
+                conditional = true;
+            }
+            bool pick = ball == best;
+            string text = (pick ? "★ " : "") + ball.Name + " Ball" +
+                (ball.Condition == null ? "" : " · " + ball.Condition);
+            var row = Line(T(text, 11, pick ? Green : Ink, pick), T(ball.Percent, 11, pick ? Green : Muted, true));
+            row.ToolTip = text + " · " + ball.Percent;
+            page.Children.Add(Box(row, pick ? "#12563D" : "#00000000", 3));
+        }
+        Note("★ Best standard odds. Bag contents, critical catches, special encounters and powers excluded. Premier, Luxury and Heal match Poké Ball.");
+    }
+
+    bool CheckCatch(Member target)
+    {
+        var raikou = target with
+        {
+            Species = 243,
+            Hp = 32,
+            MaxHp = 209,
+            Stats = new Stats(70, 100, 100, 100, 100)
+        };
+        var best = BallChoices(raikou, 4)[0];
+        if (best.Name != "Ultra" || Math.Abs(best.Chance - .0554) > .0001 ||
+            BallChoices(raikou, 1)[0].Name != "Quick" || BallChoices(raikou, 5)[0].Name != "Timer" ||
+            BallChoices(raikou, null)[0].Name != "Ultra" ||
+            BallChoices(raikou with
+            {
+                Hp = 209
+            }, 4)[0].Chance >= best.Chance ||
+            BallChoices(raikou with
+            {
+                Stats = raikou.Stats with
+                {
+                    Status = Ailment.Sleep
+                }
+            }, 4)[0].Chance <= best.Chance ||
+            BallChoices(raikou with
+            {
+                Hp = 0
+            }, 4).Count != 0)
+            return false;
+        dusk = new(false, false);
+        double DuskChance() => BallChoices(raikou, 7).Single(b => b.Name == "Dusk").Chance;
+        if (DuskChance() != CatchOdds(raikou, 3, 1) || BallChoices(raikou, 7)[0].Name != "Timer")
+            return false;
+        dusk = new(false, true);
+        if (DuskChance() != CatchOdds(raikou, 3, 3.5) || BallChoices(raikou, 7)[0].Name != "Dusk")
+            return false;
+        dusk = new(true, false);
+        if (BallChoices(raikou, 7)[0].Name != "Dusk" || BallChoices(raikou, 1)[0].Name != "Quick" ||
+            BallChoices(raikou, 11)[0].Name != "Timer")
+            return false;
+        gen7 = true;
+        if (DuskChance() != CatchOdds(raikou, 3, 3))
+            return false;
+        gen7 = false;
+        dusk = default;
+        byte[] pocket = new byte[1600];
+        byte[] slots = [2, 0, 22, 0, 10, 0, 2, 0, 228, 0, 1, 0];
+        slots.CopyTo(pocket, 0);
+        if (Reader.CountBalls(pocket) != 24 || Reader.CountBalls(pocket.AsSpan(1)) != null)
+            return false;
+        var field = new Reader.Lineup(1, [657], [target.Personality], Wild: true, BallsLeft: 24);
+        SyncField([raikou], raikou, 243, field);
+        capture = false;
+        Choose(0);
+        bool Has(string label) => LabelsIn(page).Any(t => t.Text.Contains(label));
+        if (!Has("Catch · Raikou") || !Has("Ultra Ball · ") || Has("★ Ultra Ball"))
+            return false;
+        capture = true;
+        Render();
+        if (!Has("★ Ultra Ball") || !Has("32/209 HP") || !Has("Balls thrown · 0"))
+            return false;
+        SyncField([raikou], raikou, 243, field with
+        {
+            Dusk = new(true, false)
+        });
+        Render();
+        if (!Has("★ Dusk Ball") || !Has("Night · Dusk ×3.5"))
+            return false;
+        duskOverride = false;
+        Render();
+        if (!Has("★ Ultra Ball"))
+            return false;
+        duskOverride = null;
+        compactMode = true;
+        SyncField([raikou], raikou, 243, field with
+        {
+            BallsLeft = 23
+        });
+        Render();
+        if (Has("Balls thrown") || throws.Count != 1)
+            return false;
+        compactMode = false;
+        SyncField([raikou], raikou, 243, field with
+        {
+            BallsLeft = null
+        });
+        SyncField([raikou], raikou, 243, field with
+        {
+            BallsLeft = 23
+        });
+        Render();
+        if (!Has("Balls thrown · 1"))
+            return false;
+        SyncField([target], target, target.Species, field with
+        {
+            Wild = false
+        });
+        Render();
+        capture = false;
+        return throws.Count == 0 && !Has("Catch ·") && !Has("★ Ultra Ball");
+    }
 
     bool CheckTools(Member target)
     {
@@ -600,11 +847,7 @@ partial class PanelWindow
             if (inspect)
                 Inspect(subject);
         }
-        if (enemy != null)
-        {
-            page.Children.Add(Button("Wild catch odds", () => { capture = !capture; Render(); }, capture));
-            if (capture)
-                Catch(enemy);
-        }
+        if (enemy != null && wild == true && theirs.Count == 1 && theirs.Contains(enemy.Personality))
+            Catch(enemy);
     }
 }

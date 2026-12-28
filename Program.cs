@@ -45,6 +45,14 @@ class Program
                 var live = reader.Party.Concat(reader.Opponents).Where(m => lineup.Allies.Contains(m.Personality) || lineup.Enemies.Contains(m.Personality));
                 Console.WriteLine($"Turn {clock.Update(live, reader.EnemyTeam.Count == 1)}");
             }
+            if (reader.Field?.Wild is bool wild && reader.Opponent is { } target)
+                Console.WriteLine($"{(wild ? "Wild" : "Trainer")} · {target.Current().Name} · {target.Hp}/{target.MaxHp} · {target.Stats?.Status}");
+            if (reader.Field is { Wild: true } encounter)
+                Console.WriteLine($"Dusk Ball: {encounter.Dusk.Label} · boost {encounter.Dusk.Boost?.ToString() ?? "unknown"}");
+            if (reader.Field?.BallsLeft is int balls)
+                Console.WriteLine($"Balls remaining: {balls}");
+            if (reader.Field?.Choosing is uint choosing)
+                Console.WriteLine("Choosing: " + reader.Party.First(p => p.Personality == choosing).Current().Name);
             if (reader.Field != null)
                 foreach (var m in reader.Party.Concat(reader.Opponents).Where(m => reader.Field.Allies.Contains(m.Personality) || reader.Field.Enemies.Contains(m.Personality)))
                     Console.WriteLine($"On field: {m.Current().Name} · {m.AbilityName} · {string.Join("/", m.Current().Types.Select(t => Mon.Labels[t]))} · types {m.TypeCode:X} · stages {m.Stats?.StageCode:X}");

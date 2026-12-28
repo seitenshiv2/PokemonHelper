@@ -17,16 +17,35 @@ partial class PanelWindow
     readonly Dictionary<uint, Risk> risks = new();
 
     bool automatic;
+    uint? lastChoosing;
+    bool? wild;
     void SyncField(Member[] records, Member? marked, int species, Reader.Lineup? field = null)
     {
         roster = records;
+        wild = field?.Wild;
+        dusk = field?.Dusk ?? default;
+        if (field != null && (wild != true || !theirs.SequenceEqual(field.Enemies)))
+            duskOverride = null;
+        if (field is { Wild: true, Enemies.Length: 1 })
+            throws.Observe(field.Enemies[0], field.BallsLeft);
+        else if (field is { Wild: false })
+            throws.Observe(null, null);
         if (field != null)
         {
             bool enemyChanged = !automatic || !theirs.SequenceEqual(field.Enemies);
             bool changed = !automatic || !ours.SequenceEqual(field.Allies);
             bool validSelection = party.Any(p => p.Personality == picked && p.Hp > 0 && !p.Egg);
-            if (changed || enemyChanged || !validSelection)
+            // Follow command changes, but leave a manual preview alone between polls.
+            if (field.Choosing is uint choosing && field.Allies.Contains(choosing) &&
+                party.Any(p => p.Personality == choosing && p.Hp > 0 && !p.Egg))
             {
+                if (choosing != lastChoosing || changed || enemyChanged || !validSelection)
+                    picked = choosing;
+                lastChoosing = choosing;
+            }
+            else if (changed || enemyChanged || !validSelection)
+            {
+                lastChoosing = null;
                 // Prefer a newly switched-in teammate, skipping an NPC partner.
                 picked = field.Allies
                     .Where(id => party.Any(p => p.Personality == id && p.Hp > 0 && !p.Egg))
@@ -56,6 +75,7 @@ partial class PanelWindow
             picked = null;
             ours.Clear();
         }
+        lastChoosing = null;
         automatic = false;
         if (records.Length == 0)
         {

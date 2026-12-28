@@ -109,6 +109,10 @@ static class Tests
                 Hp = 200,
                 MaxHp = 200
             };
+            if (!CheckDusk())
+                return 91;
+            if (!CheckCommandSlot())
+                return 88;
             if (!CheckAuras(attacker))
                 return 83;
             if (!CheckFieldTables(attacker))
@@ -562,6 +566,57 @@ static class Tests
         clock.Reset();
         return clock.Update([sample, sample], false) == null;
     }
+    static bool CheckDusk()
+    {
+        byte[] page = new byte[72];
+        bool? At(int hour, int minute = 0, bool seven = false, bool moon = false, byte counter = 1)
+        {
+            Array.Clear(page);
+            page[0] = counter;
+            var ms = 3155673600000UL + (ulong)(hour * 60 + minute) * 60000;
+            GetBytes(ms).CopyTo(page, counter % 2 == 1 ? 64 : 32);
+            return Reader.NightFromClock(page, seven, moon);
+        }
+        return Reader.NightFromClock(page, false, false) == null &&
+            At(2, 44) == true && At(3, 44) == null && At(4) == false && At(20, 10) == null &&
+            At(21, counter: 2) == true && At(23, 55) == true &&
+            At(18, seven: true) == true && At(18, seven: true, moon: true) == false &&
+            At(6, seven: true, moon: true) == true && At(6, seven: true) == false &&
+            Reader.CaveScene(15, 3) == true && Reader.CaveScene(15, 14) == false &&
+            Reader.CaveScene(16, 14) == true && Reader.CaveScene(16, 41) == true &&
+            Reader.CaveScene(15, 41) == false && Reader.CaveScene(17, 3) == null &&
+            Reader.CaveScene(15, 255) == null && new Reader.DuskConditions(null, true).Boost == true &&
+            new Reader.DuskConditions(false, null).Boost == null;
+    }
+
+    static bool CheckCommandSlot()
+    {
+        const uint low = 0x081F0000, manager = low + 32, client = manager + 0x88;
+        byte[] block = new byte[1024];
+        void Put(int offset, uint value) => BitConverter.GetBytes(value).CopyTo(block, offset);
+        Put(32 + 0x8C, low + 300);
+        Put(32 + 0x90, low + 400);
+        int? Slot() => Reader.CommandSlot(block, low, 32);
+        foreach (int i in new[] { 512, 768 })
+        {
+            Put(i, manager);
+            Put(i + 8, client);
+            Put(i + 0xB8, client + 4);
+            Put(i + 0xDC, manager);
+            foreach (uint slot in new uint[] { 0, 1, 0 })
+            {
+                Put(i + 12, low + 300 + 100 * slot);
+                Put(i + 16, low + (uint)i + 0xF4 + slot * 4);
+                if (Slot() != (i == 512 ? null : 0))
+                    return false;
+                Put(i + 20, low + (uint)i + 0x98 + slot);
+                if (Slot() != (i == 512 ? (int?)slot : null))
+                    return false;
+            }
+        }
+        return true;
+    }
+
     static bool CheckAuras(Reader.Member sample)
     {
         var target = sample with

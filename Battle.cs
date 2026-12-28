@@ -93,7 +93,7 @@ internal sealed partial class Reader
     ];
     static readonly Dictionary<int, string> Abilities = Mon.Rows("abilities").ToDictionary(r => int.Parse(r[0]), r => r[1]);
     static readonly string[] Items = Mon.Rows("items").Select(r => string.Join(",", r)).ToArray();
-    internal record Lineup(int Count, uint[] Allies, uint[] Enemies);
+    internal record Lineup(int Count, uint[] Allies, uint[] Enemies, uint? Choosing = null, bool? Wild = null, int? BallsLeft = null, DuskConditions Dusk = default);
     internal Lineup? Field
     {
         get; private set;
@@ -345,10 +345,28 @@ internal sealed partial class Reader
                 Conditions = await ReadConditions(window, table?.Manager ?? WeatherManager(window, low));
             if (table != null)
             {
-                var info = await Read(table.Value.Config, 2);
+                var info = await Read(table.Value.Config, Gen7 ? 2u : 0x84u);
                 if (info[0] <= 1 && info[1] <= 2 && (!Gen7 || info[1] < 2))
                 {
-                    ApplyLineup(table.Value.Teams, info[1] + 1, species, hasMenuOrder);
+                    var (_, teams, manager) = table.Value;
+                    ApplyLineup(teams, info[1] + 1, species, hasMenuOrder);
+                    // Gen6 Studio battle::Config starts with is_against_trainer and format.
+                    int? balls = !Gen7 && info[0] == 0 ? await ReadBalls(ToUInt32(info, 0x80)) : null;
+                    Field = Field! with
+                    {
+                        Wild = info[0] == 0,
+                        BallsLeft = balls,
+                        Dusk = info[0] == 0 ? await ReadDusk(game, info) : default
+                    };
+                    if (!Gen7 && Field is { Count: 2, Allies.Length: 2 } doubles && teams[2].Length == 0)
+                    {
+                        int? slot = CommandSlot(window, low, manager);
+                        if (slot is int index)
+                            Field = doubles with
+                            {
+                                Choosing = teams[0][index].Personality
+                            };
+                    }
                 }
             }
         }
@@ -358,6 +376,104 @@ internal sealed partial class Reader
             1 => FormId(species, forms.First()),
             _ => species
         };
+    }
+
+    internal readonly record struct DuskConditions(bool? Night, bool? Cave)
+    {
+        public bool? Boost => Night == true || Cave == true ? true :
+            Night == false && Cave == false ? false : null;
+        public string Label => (Night switch
+        {
+            true => "Night",
+            false => "Day",
+            _ => "Time uncertain"
+        }) +
+            (Cave switch
+            {
+                true => " · Cave",
+                false => "",
+                _ => " · Cave unknown"
+            });
+    }
+
+    // Azahar memory.h and kernel/shared_page.{h,cpp}. The writer alternates
+    // slots, then increments the counter. Each sample covers up to one hour.
+    internal static bool? NightFromClock(ReadOnlySpan<byte> page, bool seven, bool moon)
+    {
+        if (page.Length < 0x48 || ToUInt32(page) == 0)
+            return null;
+        int slot = (ToUInt32(page) & 1) == 1 ? 0x40 : 0x20;
+        ulong ms = ToUInt64(page[slot..]);
+        if (ms is < 3155673600000UL or >= 6311433600000UL)
+            return null;
+        bool Night(ulong time)
+        {
+            int hour = (int)(time / 3600000 % 24);
+            if (moon)
+                hour = (hour + 12) % 24;
+            return seven ? hour >= 18 || hour < 6 : hour >= 21 || hour < 4;
+        }
+        return Night(ms) == Night(ms + 3599999) ? Night(ms) : null;
+    }
+
+    // Gen6 Studio battle::Config.background and constant/background.h.
+    // Unknown scenery is not evidence of daylight or a cave.
+    internal static bool? CaveScene(int group, byte scene) => group switch
+    {
+        15 when scene is 3 or 17 or 19 or 20 or 21 or 59 or 60 => true,
+        16 when scene is 3 or 14 or 15 or 41 or 49 or 50 or 51 or 89 or 91 => true,
+        15 when scene is 1 or 4 or 5 or 6 or 7 or 9 or 10 or 14 or 15 or 18 or 23 or 41 or 42 or 58 or 61 or 62 or 63 or 64 => false,
+        16 when scene is 1 or 4 or 5 or 6 or 7 or 9 or 10 or 12 or 13 => false,
+        _ => null
+    };
+
+    async Task<DuskConditions> ReadDusk(Game game, byte[] config)
+    {
+        bool? cave = Gen7 ? null : CaveScene(VersionGroup, config[8]);
+        try
+        {
+            var page = await Read(0x1FF81000, 0x48);
+            return new(NightFromClock(page, Gen7, game.Name is "Moon" or "Ultra Moon"), cave);
+        }
+        catch (Exception e) when (e is System.IO.InvalidDataException or OperationCanceledException or System.Net.Sockets.SocketException)
+        {
+            return new(null, cave);
+        }
+    }
+
+    // Gen6 Studio battle::Config::item_manager, savedata::ItemManager::items.
+    // Count the entire normal pocket so sorting or using the last ball is safe.
+    const int PocketBytes = 400 * 4;
+    async Task<int?> ReadBalls(uint manager)
+    {
+        if (!Pointer(manager) || manager % 4 != 0 || manager > 0x40000000 - PocketBytes - 4)
+            return null;
+        try
+        {
+            return CountBalls(await Read(manager + 4, PocketBytes));
+        }
+        catch (Exception e) when (e is System.IO.InvalidDataException or OperationCanceledException or System.Net.Sockets.SocketException)
+        {
+            return null; // Missing inventory must not interrupt battle tracking.
+        }
+    }
+
+    internal static int? CountBalls(ReadOnlySpan<byte> pocket)
+    {
+        if (pocket.Length != PocketBytes)
+            return null;
+        int total = 0;
+        bool populated = false;
+        for (int i = 0; i < pocket.Length; i += 4)
+        {
+            int id = ToUInt16(pocket[i..]), quantity = ToUInt16(pocket[(i + 2)..]);
+            if (id > 775 || quantity > 999 || (id == 0 && quantity != 0))
+                return null;
+            populated |= id != 0;
+            if (id is >= 1 and <= 16 or >= 492 and <= 500 or 576)
+                total += quantity;
+        }
+        return populated ? total : null;
     }
 
     internal static void MergeBattleTeam(List<Member> party, Member[] ordered, bool hasMenuOrder)
@@ -387,6 +503,34 @@ internal sealed partial class Reader
                 Pointer(ToUInt32(data, offset + 16)))
                 yield return offset;
         }
+    }
+
+    // Pokemon X doubles, verified by advancing and cancelling the second command.
+    // Locate the menu by its manager and client links, never by a fixed address.
+    // The battler, action slot and per-slot flag must all identify the same ally.
+    internal static int? CommandSlot(byte[] data, uint low, int manager)
+    {
+        uint owner = low + (uint)manager;
+        uint client = owner + ClientBlock;
+        int? found = null;
+        for (int i = 0; i <= data.Length - 0xFC; i += 4)
+        {
+            if (ToUInt32(data, i) != owner || ToUInt32(data, i + 8) != client ||
+                ToUInt32(data, i + 0xB8) != client + 4 || ToUInt32(data, i + 0xDC) != owner)
+                continue;
+            uint menu = low + (uint)i;
+            for (int slot = 0; slot < 2; slot++)
+            {
+                if (ToUInt32(data, i + 12) != ToUInt32(data, manager + ClientBlock + 4 + slot * 4) ||
+                    ToUInt32(data, i + 16) != menu + 0xF4 + slot * 4 ||
+                    ToUInt32(data, i + 20) != menu + 0x98 + slot)
+                    continue;
+                if (found != null)
+                    return null;
+                found = slot;
+            }
+        }
+        return found;
     }
 
     internal static int? WeatherManager(byte[] data, uint low)

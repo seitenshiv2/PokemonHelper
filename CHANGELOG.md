@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.9.3](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.9.3)
+
+- Dusk Ball now participates in recommendations at night or in recognized Gen 6 cave scenes. Night and cave bonuses apply once. Moon and Ultra Moon use their usual 12-hour shift.
+- Click the Dusk setting under Catch to override detection for the encounter. The hourly clock can be uncertain near transitions. Gen 7 caves and unrecognized scenery require manual confirmation when night is unconfirmed. Special locations such as Mirage Caves can require correction.
+
+- Added a per-encounter ball counter below the recommended ball. Gen 6 tracks inventory changes automatically. Click the count to add one or right-click to subtract one. Compact mode hides it.
+
+- Slimmed the scrollbar across all tabs. The rounded thumb brightens on hover and while dragging.
+
+- Wild catch odds now show the target, recommended ball and chance per throw. The highlighted pick follows HP, status and verified turn changes. Trainer battles hide the button.
+
+- In Gen 6 doubles, the Battle tab follows the Pokémon choosing a move when the command menu can be verified. Backing out follows the previous teammate. Manual previews last until the command changes.
+
+### Code cleanup and testing
+
+- Centralized ball ranking and added checks for clock changes, caves, recommendations, throw tracking, command selection and narrow scrollbar layouts.
+
 ## [2.9.2](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.9.2)
 
 ### Bug fixes

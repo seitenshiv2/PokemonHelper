@@ -163,7 +163,7 @@ partial class PanelWindow
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(updateStop.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(15));
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("PokemonHelper/2.9.2");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("PokemonHelper/2.9.3");
             using var result = await client.GetAsync("https://api.github.com/repos/seitenshiv2/PokemonHelper/releases/latest", updateStop.Token);
             result.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync(updateStop.Token));
