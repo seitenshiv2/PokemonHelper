@@ -22,10 +22,7 @@ Both downloads include .NET 8 and all artwork.
 - Natures, supported abilities and held items with offline tooltips
 - All 48 Mega Evolutions, animated sprites and item icons
 - Resizable window that remembers its position
-
-**Gold** means a guaranteed OHKO on hit. **Green** means super effective. **Red** warns of KO risk. **Purple damage** includes a screen reduction.
-
-Click **GIF** to pause animations. Click the **weather bar** to adjust screens on either side. Automatic screen timers require a recognized X/Y layout. Weather timers use recognized Gen 6 battles. **?** means the count is unverified. Choose **Reset to live conditions** to clear manual settings.
+- Battle log
 
 ## Controls
 
