@@ -229,70 +229,182 @@ partial class PanelWindow
         page.Children.Add(box);
     }
 
-    readonly List<string> log = [];
+    enum EventKind
+    {
+        Start, End, Entry, Exit, Move, Health, Status, Field
+    }
+    record LogEvent(EventKind Kind, string Text, string Name = "", bool Rival = false, string Detail = "", int Delta = 0)
+    {
+        public string Time { get; } = DateTime.Now.ToString("HH:mm:ss");
+    }
+    readonly List<LogEvent> log = [];
     Dictionary<uint, Member> previous = new();
+    HashSet<uint> previousRivals = [];
     string previousField = "";
+    int actionNumber;
+    bool showPP;
+    void Record(LogEvent entry)
+    {
+        log.Add(entry);
+        if (log.Count > 250)
+            log.RemoveAt(0);
+    }
+
     void Observe()
     {
-        var active = party.Where(p => ours.Contains(p.Personality)).Concat(ActiveOpponents()).DistinctBy(m => m.Personality).ToDictionary(m => m.Personality);
         if (foe == null)
         {
             if (previous.Count > 0)
-                log.Insert(0, "Battle signal ended");
+                Record(new(EventKind.End, "Battle signal ended"));
             previous.Clear();
+            previousRivals.Clear();
             previousField = "";
             return;
         }
-        void Add(string line)
-        {
-            log.Insert(0, $"{DateTime.Now:HH:mm:ss}  {line}");
-            while (log.Count > 250)
-                log.RemoveAt(250);
-        }
+        var active = party.Where(p => ours.Contains(p.Personality)).Concat(ActiveOpponents())
+            .DistinctBy(m => m.Personality).ToDictionary(m => m.Personality);
         if (previous.Count == 0)
-            Add("Battle detected");
+        {
+            actionNumber = 0;
+            Record(new(EventKind.Start, "Battle started!"));
+        }
         foreach (var old in previous.Values.Where(m => !active.ContainsKey(m.Personality)))
         {
             var now = party.Concat(enemyTeam).FirstOrDefault(p => p.Personality == old.Personality);
-            Add(Get(old).Name + (now?.Hp == 0 ? " fainted" : " left the field"));
+            Record(new(EventKind.Exit, now?.Hp == 0 ? " fainted!" : " left the field.", Get(old).Name, previousRivals.Contains(old.Personality)));
         }
+        // Group simultaneous observations without guessing an exact turn or attributing HP loss to a move.
+        var actions = new List<LogEvent>();
+        var effects = new List<LogEvent>();
         foreach (var (key, m) in active)
         {
             string name = Get(m).Name;
+            bool rival = theirs.Contains(key);
             if (!previous.TryGetValue(key, out var old))
             {
-                Add($"{name} entered · {m.Hp}/{m.MaxHp} HP");
+                Record(new(EventKind.Entry, rival ? " appeared!" : "!", name, rival, $"{m.Hp}/{m.MaxHp} HP"));
                 continue;
             }
             if (m.Hp != old.Hp)
-                Add($"{name} {m.Hp - old.Hp:+0;-0} HP · {m.Hp}/{m.MaxHp}");
+            {
+                int change = m.Hp - old.Hp;
+                effects.Add(new(EventKind.Health, change < 0 ? " lost " : " restored ", name, rival,
+                    $"{Math.Abs(change) * 100d / m.MaxHp:0.#}% · {change:+0;-0} HP · {m.Hp}/{m.MaxHp}", change));
+            }
             if (m.Stats?.Status != old.Stats?.Status)
-                Add($"{name} · {m.Stats?.Status}");
+            {
+                string status = m.Stats?.Status switch
+                {
+                    Ailment.Paralysis => " was paralyzed!",
+                    Ailment.Burn => " was burned!",
+                    Ailment.Freeze => " was frozen solid!",
+                    Ailment.Sleep => " fell asleep!",
+                    Ailment.Toxic => " was badly poisoned!",
+                    Ailment.Poison => " was poisoned!",
+                    _ => " recovered from its status!"
+                };
+                effects.Add(new(EventKind.Status, status, name, rival));
+            }
+            if (m.Confused != old.Confused)
+                effects.Add(new(EventKind.Status, m.Confused ? " became confused!" : " snapped out of confusion!", name, rival));
             if (!m.LiveMoves || !old.LiveMoves)
                 continue;
             for (int i = 0; i < 4; i++)
                 if (old.Moves[i] > 0 && (m.Moves[i] == old.Moves[i] || m.Moves[i] == 0) && m.Points(i) < old.Points(i))
-                    Add($"{name} · {Damage.MoveName(old.Moves[i])} (inferred) · {m.Points(i)} PP left");
+                    actions.Add(new(EventKind.Move, Damage.MoveName(old.Moves[i]), name, rival, $"{m.Points(i)} PP left"));
         }
-        var state = $"{conditions.WeatherLabel(null)} · You {conditions.Player} · Foe {conditions.Rival}";
+        if (actions.Count > 0)
+            actionNumber++;
+        foreach (var action in actions)
+            Record(action with
+            {
+                Delta = actionNumber
+            });
+        foreach (var effect in effects)
+            Record(effect);
+        var state = $"{conditions.WeatherLabel(null)} · You {conditions.Player?.ToString() ?? "?"} · Foe {conditions.Rival?.ToString() ?? "?"}";
         if (state != previousField)
-            Add(state);
+            Record(new(EventKind.Field, state));
         previousField = state;
+        previousRivals = theirs.ToHashSet();
         previous = active;
     }
+
     void BattleLog()
     {
-        page.Children.Add(Line(T("BATTLE LOG", 12, Blue, true), Button("Clear", () => { log.Clear(); Render(); })));
-        Note("Newest first · moves inferred from PP drops. HP changes are net changes between reads.");
-        foreach (var m in previous.Values)
-        {
-            page.Children.Add(T(Get(m).Name, 12, Ink, true));
-            Note(string.Join(" · ", Enumerable.Range(0, 4).Where(i => m.Moves[i] > 0).Select(i => $"{Damage.MoveName(m.Moves[i])} {m.Points(i)} PP")));
-        }
+        var controls = new StackPanel { Orientation = Orientation.Horizontal };
+        controls.Children.Add(Button("PP", () => { showPP = !showPP; Render(); }, showPP));
+        controls.Children.Add(Button("Clear", () => { log.Clear(); actionNumber = 0; Render(); }));
+        page.Children.Add(Line(T("Battle log", 14, Ink, true), controls));
+        Note("* Move inferred from PP. HP changes are net values between reads.");
+        if (showPP)
+            foreach (var m in previous.Values)
+            {
+                page.Children.Add(T(Get(m).Name, 12, previousRivals.Contains(m.Personality) ? Pink : Blue, true));
+                Note(string.Join(" · ", Enumerable.Range(0, 4).Where(i => m.Moves[i] > 0).Select(i => $"{Damage.MoveName(m.Moves[i])} {m.Points(i)} PP")));
+            }
         if (log.Count == 0)
             Note("Waiting for battle events.");
-        foreach (var line in log)
-            Note(line);
+        int lastAction = 0;
+        foreach (var e in log)
+        {
+            bool start = e.Kind == EventKind.Start;
+            if (start || e.Kind == EventKind.Move && e.Delta != lastAction)
+            {
+                lastAction = e.Delta;
+                var header = Box(Line(T(start ? e.Text : $"Action {e.Delta}", 12, Ink, true), T(e.Time, 10, Muted)), start ? "#49396F" : "#28283A", 5, 3);
+                header.Margin = new Thickness(0, 7, 0, 3);
+                page.Children.Add(header);
+                if (start)
+                    continue;
+            }
+            var line = T("", 12);
+            line.TextWrapping = TextWrapping.Wrap;
+            line.TextTrimming = TextTrimming.None;
+            line.Margin = new Thickness(4, 3, 3, 3);
+            line.ToolTip = e.Time;
+            void Run(string content, string color, bool strong = false) => line.Inlines.Add(new System.Windows.Documents.Run(content)
+            {
+                Foreground = B(color),
+                FontWeight = strong ? FontWeights.Bold : FontWeights.Normal
+            });
+            if (e.Name != "")
+            {
+                if (e.Rival)
+                    Run("The opposing ", Muted);
+                else if (e.Kind == EventKind.Entry)
+                    Run("Go! ", Ink);
+                Run(e.Name, e.Rival ? Pink : Blue, true);
+            }
+            switch (e.Kind)
+            {
+                case EventKind.Move:
+                    Run(" used ", Ink);
+                    Run(e.Text + "!", Ink, true);
+                    Run(" *", Gold, true);
+                    Run("  " + e.Detail, Muted);
+                    break;
+                case EventKind.Health:
+                    Run(e.Text, Muted);
+                    var parts = e.Detail.Split(" · ");
+                    Run(parts[0], e.Delta < 0 ? Red : Green, true);
+                    Run(" of its HP.", Muted);
+                    line.ToolTip = e.Time + " · " + e.Detail;
+                    break;
+                case EventKind.Field:
+                case EventKind.End:
+                    line.FontStyle = FontStyles.Italic;
+                    line.FontSize = 11;
+                    Run(e.Text, Muted);
+                    break;
+                default:
+                    Run(e.Text, e.Kind == EventKind.Status ? Gold : Ink);
+                    if (e.Detail != "")
+                        Run("  " + e.Detail, Muted);
+                    break;
+            }
+            page.Children.Add(line);
+        }
     }
 
     int versionGroup = 15;
@@ -357,7 +469,7 @@ partial class PanelWindow
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/seitenshiv2/PokemonHelper/releases/latest");
-            request.Headers.UserAgent.ParseAdd("PokemonHelper/2.9");
+            request.Headers.UserAgent.ParseAdd("PokemonHelper/2.9.1");
             using var result = await http.SendAsync(request);
             using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync());
             if (Version.TryParse(json.RootElement.GetProperty("tag_name").GetString()?.TrimStart('v'), out var latest) && latest > typeof(Program).Assembly.GetName().Version)
@@ -402,8 +514,29 @@ partial class PanelWindow
             Hp = old.Hp - 4
         };
         Observe();
+        int entries = log.Count;
+        Observe();
+        if (log.Count != entries)
+            return false;
+        var opponent = target with
+        {
+            PP = 0x0A000000,
+            Hp = target.Hp - 20
+        };
+        roster = [opponent];
+        Observe();
+        roster = [opponent with { PP = 0x09000000 }];
+        party[2] = old with
+        {
+            PP = 3,
+            Hp = old.Hp - 19
+        };
+        Observe();
+        if (!log.Any(x => x.Kind == EventKind.Move && x.Rival && x.Text == "Psybeam"))
+            return false;
+        roster = [target];
         Choose(3);
-        if (!log.Any(x => x.Contains("inferred")) || !log.Any(x => x.Contains("-4 HP")))
+        if (!log.Any(x => x.Kind == EventKind.Move && x.Text == "Round") || !log.Any(x => x.Kind == EventKind.Health && x.Delta == -4))
             return false;
         party[2] = old;
         inspect = capture = compactMode = true;

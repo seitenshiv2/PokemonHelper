@@ -4,12 +4,12 @@ An always-on-top Windows widget for Pokémon X/Y, Omega Ruby/Alpha Sapphire, Sun
 
 ## Download for Windows x64
 
-**[Download PokemonHelper.exe](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.8.0/PokemonHelper.exe)** · Recommended
+**[Download PokemonHelper.exe](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.9.1/PokemonHelper.exe)** · Recommended
 
 1. Double-click `PokemonHelper.exe`. The first launch may take a moment while .NET unpacks the bundled files.
 2. Enable RPC in Azahar and start your game. Pokémon Helper reads battle data through `127.0.0.1:45987`.
 
-**[Download the ZIP instead](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.8.0/PokemonHelper-v2.8.0-win-x64.zip)** if you want direct access to the sprites and item icons. Extract the entire ZIP and run `PokemonHelper.exe` from the extracted folder.
+**[Download the ZIP instead](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.9.1/PokemonHelper-v2.9.1-win-x64.zip)** if you want direct access to the sprites and item icons. Extract the entire ZIP and run `PokemonHelper.exe` from the extracted folder.
 
 Both downloads include .NET 8 and all artwork.
 
@@ -27,19 +27,19 @@ Both downloads include .NET 8 and all artwork.
 
 Click **GIF** to pause animations. Click the **weather bar** to adjust screens on either side. Automatic screen timers require a recognized X/Y layout. Weather timers use recognized Gen 6 battles. **?** means the count is unverified. Choose **Reset to live conditions** to clear manual settings.
 
-## Local 2.9 controls
+## Controls
 
 - Hover a move for HP and critical hit estimates. Green is remaining HP, gold is the roll range and red is lost HP. Move order assumes equal priority.
-- Use **Switch** to compare reserves and **Log** for the last 250 observed events. PP changes suggest moves. Damage is the net change between samples.
+- Use **Switch** to compare reserves and **Log** for the last 250 observed events. The log groups observed actions and follows the latest events until you scroll up. An asterisk marks moves inferred from PP. Click **PP** to see remaining uses. Damage is the net change between samples.
 - Click **↕** for compact mode. Scroll below Battle for **Inspect** and **Wild catch odds**. These use base species data from PokéAPI. Conditional ball bonuses assume the named conditions.
 - Click the weather bar for manual field effects. Set extra Spikes layers manually. Toxic estimates use the first tick.
 - At launch the app checks GitHub for newer releases. Battle data stays local.
 
 ## Screenshots
 
-| Singles | Doubles | Switch-ins | Types |
+| Singles | Doubles | Switch-ins | Battle log |
 | --- | --- | --- | --- |
-| ![Battle with screen timers](docs/battle.png) | ![Damage against both active opponents](docs/doubles.png) | ![Incoming damage by teammate](docs/switch.png) | ![Drowzee type matchups](docs/types.png) |
+| ![Battle with screen timers](docs/battle.png) | ![Damage against both active opponents](docs/doubles.png) | ![Incoming damage by teammate](docs/switch.png) | ![Battle log with inferred moves and HP changes](docs/log.png) |
 
 ## Build from source
 

@@ -293,7 +293,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.9.0", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.9.1", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -390,7 +390,10 @@ partial class PanelWindow : Window
     void Choose(int index)
     {
         tab = index;
-        scroll.ScrollToTop();
+        if (index == 3)
+            scroll.ScrollToEnd();
+        else
+            scroll.ScrollToTop();
         Render();
     }
     static string Normalize(string s) => new(s.ToLowerInvariant().Replace('é', 'e').Where(char.IsLetterOrDigit).ToArray());
@@ -403,6 +406,7 @@ partial class PanelWindow : Window
     }
     void Render()
     {
+        bool follow = tab == 3 && scroll.ScrollableHeight - scroll.VerticalOffset < 3;
         bars.Clear();
         page.Children.Clear();
         tabs.Children.Clear();
@@ -419,6 +423,8 @@ partial class PanelWindow : Window
         if (tab == 3)
         {
             BattleLog();
+            if (follow)
+                scroll.ScrollToEnd();
             return;
         }
         Mon? shown = foe?.Current() ?? target;
@@ -1005,7 +1011,7 @@ partial class PanelWindow : Window
             SyncField([drowzee], drowzee, 96, new Reader.Lineup(1, [657], [96]));
             Width = width;
             Height = 768;
-            foreach (int index in new[] { 1, 2, 0, 3 })
+            foreach (int index in new[] { 1, 2, 0, 4, 3 })
             {
                 if (index == 3)
                 {
@@ -1036,7 +1042,7 @@ partial class PanelWindow : Window
                     FocusFoe(burned);
                     picked = 657;
                 }
-                Choose(index % 3);
+                Choose(index == 4 ? 3 : index % 3);
                 var root = (FrameworkElement)Content;
                 root.Measure(new Size(width, 768));
                 root.Arrange(new Rect(0, 0, width, 768));
@@ -1053,7 +1059,7 @@ partial class PanelWindow : Window
                         rows[1].TranslatePoint(default, root).Y + rows[1].ActualHeight > root.ActualHeight)
                         return 69;
                 }
-                if (preview && (width == 326 || index is 0 or 3))
+                if (preview && (width == 326 || index is 0 or 3 or 4))
                 {
                     var bitmap = new RenderTargetBitmap(width, 768, 96, 96, PixelFormats.Pbgra32);
                     var bg = new DrawingVisual();

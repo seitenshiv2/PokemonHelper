@@ -1,6 +1,12 @@
 # Changelog
 
-## 2.9.0 · Local build
+## [2.9.1](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.9.1)
+
+- Redesigned Log with chronological battle messages, color-coded sides, action headers and percentage HP changes. Scroll up to pause following new entries. Toggle PP for current move counts.
+- Actions group changes observed together. Asterisks mark moves inferred from PP drops. The game does not supply exact turn boundaries to this reader.
+- Code cleanup separated event collection from formatting. Tests cover both teams and duplicate reads.
+
+## 2.9.0 · Included in 2.9.1
 
 - Speed comparison, move priority, predicted HP on hover and critical hit estimates.
 - Switch recommendations with entry and end-turn estimates. Log shows sampled changes and PP-based move inferences.
