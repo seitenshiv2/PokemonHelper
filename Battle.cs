@@ -308,7 +308,7 @@ internal sealed partial class Reader
             var mine = Party.Select(m => m.Personality).ToHashSet();
             var table = LocateTeams(window, low, byAddress, mine);
             if (!Gen7)
-                Conditions = await ReadConditions(window, table?.Manager);
+                Conditions = await ReadConditions(window, table?.Manager ?? WeatherManager(window, low));
             if (table != null)
             {
                 var info = await Read(table.Value.Config, 2);
@@ -347,27 +347,42 @@ internal sealed partial class Reader
         }
     }
 
-    // Gen6 Studio Manager: two copies of the ordered team lists, each
-    // prefixed by the same manager pointer. Never identify a field by HP alone.
+    // Gen6 Studio Manager has two team blocks with matching back-pointers.
+    // Weather can still be read when one of the Pokémon records is incomplete.
+    const int ClientBlock = 0x88, ServerStride = 0x3a0, TeamSize = 28;
+    static IEnumerable<int> Managers(byte[] data, uint low)
+    {
+        int end = data.Length - ServerStride - 4 - 4 * TeamSize;
+        for (int i = ClientBlock; i <= end; i += 4)
+        {
+            int offset = i - ClientBlock;
+            uint manager = low + (uint)offset;
+            if (ToUInt32(data, i) == manager && ToUInt32(data, i + ServerStride) == manager &&
+                Pointer(ToUInt32(data, offset + 16)))
+                yield return offset;
+        }
+    }
+
+    internal static int? WeatherManager(byte[] data, uint low)
+    {
+        var candidates = Managers(data, low).Take(2).ToArray();
+        return candidates.Length == 1 ? candidates[0] : null;
+    }
+
     internal static (uint Config, Member[][] Teams, int Manager)? LocateTeams(byte[] data, uint low,
         Dictionary<uint, Member> records, HashSet<uint> mine)
     {
-        const int client = 0x88, stride = 0x3a0, teamSize = 28;
-        for (int i = client; i + stride + 4 + 4 * teamSize <= data.Length; i += 4)
+        foreach (int managerOffset in Managers(data, low))
         {
-            uint manager = low + (uint)(i - client);
-            if (ToUInt32(data, i) != manager || ToUInt32(data, i + stride) != manager)
-                continue;
-            uint config = ToUInt32(data, i - client + 16);
-            if (!Pointer(config))
-                continue;
+            int i = managerOffset + ClientBlock;
+            uint config = ToUInt32(data, managerOffset + 16);
             var teams = new Member[4][];
             bool valid = true;
             for (int team = 0; team < 4 && valid; team++)
             {
-                int start = i + 4 + teamSize * team;
+                int start = i + 4 + TeamSize * team;
                 int count = data[start + 24];
-                if (count > 6 || count != data[start + stride + 24] || (team < 2 && count == 0))
+                if (count > 6 || count != data[start + ServerStride + 24] || (team < 2 && count == 0))
                 {
                     valid = false;
                     break;
@@ -377,7 +392,7 @@ internal sealed partial class Reader
                 {
                     int offset = start + pos * 4;
                     if (!records.TryGetValue(ToUInt32(data, offset), out var a) ||
-                       !records.TryGetValue(ToUInt32(data, offset + stride), out var b) ||
+                       !records.TryGetValue(ToUInt32(data, offset + ServerStride), out var b) ||
                        a.Personality != b.Personality || a.Species != b.Species ||
                        (team == 0) != mine.Contains(b.Personality))
                     {
@@ -388,7 +403,7 @@ internal sealed partial class Reader
                 }
             }
             if (valid)
-                return (config, teams, i - client);
+                return (config, teams, managerOffset);
         }
         return null;
     }

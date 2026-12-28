@@ -68,7 +68,7 @@ internal readonly record struct Screens(bool Reflect, bool LightScreen, int? Ref
 {
     public override string ToString()
     {
-        static string Timer(int? turns) => turns.HasValue ? $"{turns}t" : "?";
+        static string Timer(int? turns) => turns is int count ? BattleConditions.Duration(count) : "?";
         if (!Reflect && !LightScreen)
             return "–";
         var labels = new List<string>();
@@ -79,7 +79,20 @@ internal readonly record struct Screens(bool Reflect, bool LightScreen, int? Ref
         return string.Join(" · ", labels);
     }
 }
-internal readonly record struct BattleConditions(Weather? Sky, int Turns, Screens? Player, Screens? Rival);
+internal readonly record struct BattleConditions(Weather? Sky, int Turns, Screens? Player, Screens? Rival)
+{
+    public static string Duration(int turns) => turns == 1 ? "1 turn" : $"{turns} turns";
+
+    public string WeatherLabel(Weather? manual)
+    {
+        var current = manual ?? Sky;
+        if (current == null)
+            return "Weather ?";
+        if (current is Weather.Clear or Weather.HeavyRain or Weather.HarshSun or Weather.Winds)
+            return current.ToString()!;
+        return current == Sky && Turns > 0 ? $"{current} · {Duration(Turns)}" : $"{current} ?";
+    }
+}
 internal sealed partial class Reader
 {
     uint battleModule;
@@ -121,12 +134,14 @@ internal sealed partial class Reader
     {
         // Server team block + 0xE8. The adjacent client block mirrors the
         // weather id but its duration can lag behind the server clock.
-        int offset = manager + 0x510;
+        int offset = manager + ClientBlock + ServerStride + 0xE8;
         if (offset + 8 > window.Length || window[offset + 1] > 7 ||
-            window[offset + 1] != window[offset - 0x3a0 + 1])
+            window[offset + 1] != window[offset - ServerStride + 1])
             return (null, 0);
         int turns = BitConverter.ToInt32(window, offset + 4);
-        return ((Weather)window[offset + 1], turns is > 0 and <= 8 ? turns : 0);
+        var sky = (Weather)window[offset + 1];
+        bool timed = sky is Weather.Sun or Weather.Rain or Weather.Hail or Weather.Sand;
+        return (sky, timed && turns is > 0 and <= 8 ? turns : 0);
     }
     async Task<BattleConditions> ReadConditions(byte[] window, int? manager)
     {
@@ -157,8 +172,8 @@ partial class PanelWindow
             if (live == null && this == default)
                 return null;
             return new(Reflect ?? live?.Reflect ?? false, LightScreen ?? live?.LightScreen ?? false,
-                Reflect == null ? live?.ReflectTurns : null,
-                LightScreen == null ? live?.LightScreenTurns : null);
+                Reflect != false ? live?.ReflectTurns : null,
+                LightScreen != false ? live?.LightScreenTurns : null);
         }
     }
     ScreenOverrides manualPlayer, manualRival;
@@ -173,9 +188,7 @@ partial class PanelWindow
     }
     void ConditionsBar()
     {
-        string sky = (manualWeather ?? conditions.Sky)?.ToString() ?? "Weather ?";
-        if (manualWeather == null && conditions.Turns > 0)
-            sky += " " + conditions.Turns + "t";
+        string sky = conditions.WeatherLabel(manualWeather);
         if (Sky == Weather.Clear && (manualWeather ?? conditions.Sky) > Weather.Clear)
             sky += " (blocked)";
         var home = Home;
@@ -195,25 +208,27 @@ partial class PanelWindow
             AddSide("Foe", away, Pink);
         }
         var button = Click(summary, () => { showField = !showField; Render(); }, custom ? "#413562" : "#25252F");
-        button.ToolTip = "t = turns left. ? means unverified. Click to adjust.";
+        button.ToolTip = "Turns remaining · ? means no verified timer. Click to adjust.";
         page.Children.Add(button);
         if (!showField)
             return;
         page.Children.Add(Button("Weather · " + sky + "  ›", () =>
         {
-            manualWeather = (Weather)(((int)(manualWeather ?? conditions.Sky ?? Weather.Clear) + 1) % 8);
+            var next = (Weather)(((int)(manualWeather ?? conditions.Sky ?? Weather.Clear) + 1) % 8);
+            manualWeather = next == conditions.Sky ? null : next;
             Render();
         }));
-        void Toggles(string title, Screens? current, ScreenOverrides overrides, Action<ScreenOverrides> change)
+        void Toggles(string title, Screens? live, ScreenOverrides overrides, Action<ScreenOverrides> change)
         {
-            var on = current ?? default;
+            var on = overrides.Apply(live) ?? default;
+            static bool? Toggle(bool active, bool? actual) => !active == actual ? null : !active;
             var line = new UniformGrid { Columns = 2 };
-            line.Children.Add(Button(title + " Reflect", () => { change(overrides with { Reflect = !on.Reflect }); Render(); }, on.Reflect));
-            line.Children.Add(Button(title + " Light Screen", () => { change(overrides with { LightScreen = !on.LightScreen }); Render(); }, on.LightScreen));
+            line.Children.Add(Button(title + " Reflect", () => { change(overrides with { Reflect = Toggle(on.Reflect, live?.Reflect) }); Render(); }, on.Reflect));
+            line.Children.Add(Button(title + " Light Screen", () => { change(overrides with { LightScreen = Toggle(on.LightScreen, live?.LightScreen) }); Render(); }, on.LightScreen));
             page.Children.Add(line);
         }
-        Toggles("My", home, manualPlayer, v => manualPlayer = v);
-        Toggles("Foe", away, manualRival, v => manualRival = v);
+        Toggles("My", conditions.Player, manualPlayer, v => manualPlayer = v);
+        Toggles("Foe", conditions.Rival, manualRival, v => manualRival = v);
         page.Children.Add(Button("Reset to live conditions", () => { manualPlayer = manualRival = default; manualWeather = null; Render(); }));
         Note("Unknown effects (?) are omitted. Tap weather to cycle. Overrides reset after battle.");
     }

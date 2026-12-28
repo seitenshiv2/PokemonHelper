@@ -195,9 +195,19 @@ partial class PanelWindow
             page.Children.Add(box);
         }
 
-        page.Children.Add(T($"INCOMING   →   {Get(ally).Name}", 11, Pink, true));
+        var incoming = T($"DAMAGE TO {Get(ally).Name.ToUpperInvariant()}", 10, Pink, true);
+        incoming.Margin = M(5);
+        page.Children.Add(incoming);
         foreach (var rival in opponents)
-            Side(rival, ally, true);
+        {
+            var moves = new StackPanel();
+            moves.Children.Add(MoveTable(rival, ally, enemy: true, compact: true));
+            if (rival.Stats is { Valid: true } defense)
+                moves.Children.Add(StatGrid(rival, defense));
+            var panel = Box(moves, Surface, 4);
+            panel.Margin = M(2);
+            page.Children.Add(panel);
+        }
     }
 
     void FieldControls()

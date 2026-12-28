@@ -610,7 +610,10 @@ partial class PanelWindow : Window
         mode.Cursor = Cursors.Hand;
         mode.ToolTip = "Click to toggle HP and percentage of max HP";
         mode.MouseLeftButtonUp += (_, _) => { rawDamage = !rawDamage; Render(); };
-        table.Children.Add(Row(T(compact ? "YOUR MOVES" : "MOVE", 10, Muted, true), mode, Center("KO", Muted, 10)));
+        string heading = !compact ? "MOVE" : enemy ? Get(m).Name : "YOUR MOVES";
+        var title = T(heading, compact && enemy ? 12 : 10, compact && enemy ? Pink : Muted, true);
+        title.ToolTip = heading;
+        table.Children.Add(Row(title, mode, Center("KO", Muted, 10)));
         foreach (int id in m.Moves.Where(x => x > 0))
         {
             var calc = defender == null ? null : Hit(m, defender, id, enemy);
@@ -930,6 +933,22 @@ partial class PanelWindow : Window
             Player = new Screens(true, false, 3),
             Rival = new Screens(false, true, null, 2)
         };
+        var sample = conditions;
+        foreach (int count in new[] { 5, 4, 1, 0 })
+        {
+            conditions = new(count == 0 ? Weather.Clear : Weather.Sun, count,
+                new Screens(count > 0, false, count > 0 ? count : null),
+                new Screens(false, count > 0, null, count > 0 ? count : null));
+            Render();
+            var labels = LabelsIn(page).Select(t => t.Text).ToArray();
+            string duration = BattleConditions.Duration(count);
+            if (count > 0 && (!labels.Contains($"You   Reflect {duration}") ||
+                !labels.Contains($"Foe   Light Screen {duration}") || !labels.Contains($"▸ Sun · {duration}")))
+                return 72;
+            if (count == 0 && (!labels.Contains("▸ Clear") || Effects(true).Reflect || Effects(false).LightScreen))
+                return 73;
+        }
+        conditions = sample;
         enemyTeam = [drowzee, mime, machoke, third];
         var originalParty = party.ToArray();
         foreach (int width in new[] { 211, 326 })

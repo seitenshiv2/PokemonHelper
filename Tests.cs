@@ -122,6 +122,8 @@ static class Tests
                 return 67;
             if (!CheckPartyOrder(swimmer, rival))
                 return 68;
+            if (!CheckTimers())
+                return 70;
             var sunny = new Modifiers(Weather.Sun);
             if (Damage.Calculate(frog, normal, 352, false, field: sunny).High != 21 ||
                Damage.Calculate(frog, normal, 352, false, field: new(Weather.Rain)).High != 63 ||
@@ -321,6 +323,9 @@ static class Tests
                     int expected = species == 26 && active > 0x30000000 ? 10100 : species is 25 or 6 or 26 ? species : 0;
                     if ((await poll).Id != expected)
                         return 6;
+                    if (expected > 0 && !reader.Gen7 &&
+                        (reader.Conditions.Sky != Weather.Sun || reader.Conditions.Turns != (species == 25 ? 5 : 4)))
+                        return 71;
                     if (active == 0x084208C8 && expected > 0 &&
                         (reader.Conditions.Player != new Screens(true, true, 8, 3) ||
                          reader.Conditions.Rival != new Screens(false, true, null, 4)))
@@ -363,6 +368,39 @@ static class Tests
         }
         catch { return 7; }
     }
+    static bool CheckTimers()
+    {
+        var data = new byte[0x130];
+        var weather = new byte[0x520];
+        var manual = new PanelWindow.ScreenOverrides(true, null);
+        for (int count = 8; count >= 0; count--)
+        {
+            // Both teams, both screen slots, including a shortened Light Screen.
+            foreach (int start in new[] { 0, 0x110 })
+            {
+                int light = Math.Max(0, count - 3);
+                data[start] = (byte)(count << 3);
+                data[start + 16] = light == 0 ? (byte)0 : (byte)((light << 3) | 3);
+                var screens = Reader.ParseSide(data, start);
+                if (screens != new Screens(count > 0, light > 0, count == 0 ? null : count, light == 0 ? null : light) ||
+                    manual.Apply(screens)?.ReflectTurns != screens.ReflectTurns)
+                    return false;
+            }
+            weather[0x171] = weather[0x511] = (byte)(count == 0 ? Weather.Clear : Weather.Rain);
+            weather[0x514] = (byte)count;
+            var (sky, turns) = Reader.ReadSky(weather, 0);
+            var state = new BattleConditions(sky, turns, null, null);
+            if (turns != count || state.WeatherLabel(Weather.Sun) != "Sun ?" ||
+                state.WeatherLabel(null) != (count == 0 ? "Clear" : count == 1 ? "Rain · 1 turn" : $"Rain · {count} turns"))
+                return false;
+        }
+        weather[0x171] = (byte)Weather.Sun;
+        if (Reader.ReadSky(weather, 0) != (null, 0))
+            return false;
+        data[0] = 9 << 3;
+        return Reader.ParseSide(data, 0).ToString() == "Reflect ?";
+    }
+
     static bool CheckAilments(Reader.Member user, Reader.Member target)
     {
         var slow = user with
@@ -503,6 +541,13 @@ static class Tests
         int start = gen7 ? 0x1FC : 0x116;
         if (!gen7)
         {
+            // Validated manager pointers but no complete team list.
+            const int manager = 0x1800;
+            GetBytes(0x081F0000 + manager).CopyTo(data, manager + 0x88);
+            GetBytes(0x081F0000 + manager).CopyTo(data, manager + 0x428);
+            GetBytes(0x08800000).CopyTo(data, manager + 16);
+            data[manager + 0x171] = data[manager + 0x511] = (byte)Weather.Sun;
+            data[manager + 0x514] = (byte)(species == 25 ? 5 : 4);
             GetBytes((ushort)species).CopyTo(data, 0xF4);
             data[0x18] = 15;
             data[0xF6] = 40;

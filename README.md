@@ -25,7 +25,7 @@ Both downloads include .NET 8 and all artwork.
 
 **Gold** means a guaranteed OHKO on hit. **Green** means super effective. **Red** warns of KO risk. **Purple damage** includes a screen reduction.
 
-Click **GIF** to pause animations. Click the **weather bar** to adjust screens on either side. Automatic screen detection requires a recognized X/Y layout. A timer such as **3t** means three turns left. **?** means the game supplied no verified count or you set the screen manually.
+Click **GIF** to pause animations. Click the **weather bar** to adjust screens on either side. Automatic screen timers require a recognized X/Y layout. Weather timers use recognized Gen 6 battles. **?** means the count is unverified. Choose **Reset to live conditions** to clear manual settings.
 
 ## Screenshots
 
