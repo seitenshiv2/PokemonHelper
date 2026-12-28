@@ -8,7 +8,7 @@ internal enum Weather
 {
     Clear, Sun, Rain, Hail, Sand, HeavyRain, HarshSun, Winds
 }
-internal readonly record struct Modifiers(Weather Weather = Weather.Clear, bool Reflect = false, bool LightScreen = false, bool Multi = false);
+internal readonly record struct Modifiers(Weather Weather = Weather.Clear, bool Reflect = false, bool LightScreen = false, bool Multi = false, bool Tailwind = false, bool RivalWind = false, int Terrain = 0, bool Critical = false);
 
 internal static class Gear
 {
@@ -66,12 +66,30 @@ internal static class Gear
 
 internal readonly record struct Screens(bool Reflect, bool LightScreen, int? ReflectTurns = null, int? LightScreenTurns = null)
 {
+    public int Wind
+    {
+        get; init;
+    }
+    public bool Rocks
+    {
+        get; init;
+    }
+    public int Spikes
+    {
+        get; init;
+    }
     public override string ToString()
     {
         static string Timer(int? turns) => turns is int count ? BattleConditions.Duration(count) : "?";
-        if (!Reflect && !LightScreen)
+        if (!Reflect && !LightScreen && Wind == 0 && !Rocks && Spikes == 0)
             return "–";
         var labels = new List<string>();
+        if (Wind > 0)
+            labels.Add($"Tailwind {Timer(Wind)}");
+        if (Rocks)
+            labels.Add("Rocks");
+        if (Spikes > 0)
+            labels.Add($"Spikes ×{Spikes}");
         if (Reflect)
             labels.Add($"Reflect {Timer(ReflectTurns)}");
         if (LightScreen)
@@ -143,6 +161,7 @@ internal sealed partial class Reader
         bool timed = sky is Weather.Sun or Weather.Rain or Weather.Hail or Weather.Sand;
         return (sky, timed && turns is > 0 and <= 8 ? turns : 0);
     }
+    static int TurnsLeft(uint value) => (value & 7) is 0 or 3 && ((value >> 3) & 63) is > 0 and <= 4 ? (int)((value >> 3) & 63) : 0;
     async Task<BattleConditions> ReadConditions(byte[] window, int? manager)
     {
         var (sky, turns) = manager is int offset ? ReadSky(window, offset) : (null, 0);
@@ -151,8 +170,14 @@ internal sealed partial class Reader
             uint table = ScreenTable(await Read(battleModule + 0xACEe8, 32));
             if (table != 0)
             {
-                var data = await Read(table, 0x130);
-                return new(sky, turns, ParseSide(data, 0), ParseSide(data, 17 * 16));
+                var data = await Read(table, 0x1A0);
+                Screens Side(int start) => ParseSide(data, start) with
+                {
+                    Wind = TurnsLeft(BitConverter.ToUInt32(data, start + 4 * 16)),
+                    Rocks = BitConverter.ToUInt32(data, start + 8 * 16) != 0,
+                    Spikes = BitConverter.ToUInt32(data, start + 6 * 16) != 0 ? 1 : 0
+                };
+                return new(sky, turns, Side(0), Side(17 * 16));
             }
         }
         return new(sky, turns, null, null);
@@ -171,9 +196,14 @@ partial class PanelWindow
         {
             if (live == null && this == default)
                 return null;
-            return new(Reflect ?? live?.Reflect ?? false, LightScreen ?? live?.LightScreen ?? false,
+            return new Screens(Reflect ?? live?.Reflect ?? false, LightScreen ?? live?.LightScreen ?? false,
                 Reflect != false ? live?.ReflectTurns : null,
-                LightScreen != false ? live?.LightScreenTurns : null);
+                LightScreen != false ? live?.LightScreenTurns : null)
+            {
+                Wind = live?.Wind ?? 0,
+                Rocks = live?.Rocks ?? false,
+                Spikes = live?.Spikes ?? 0
+            };
         }
     }
     ScreenOverrides manualPlayer, manualRival;
@@ -184,7 +214,7 @@ partial class PanelWindow
     Modifiers Effects(bool incoming)
     {
         var side = (incoming ? Home : Away) ?? default;
-        return new(Sky, side.Reflect, side.LightScreen, format > 1);
+        return new(Sky, side.Reflect, side.LightScreen, format > 1, Wind(incoming), Wind(!incoming), terrain);
     }
     void ConditionsBar()
     {
@@ -206,6 +236,16 @@ partial class PanelWindow
         {
             AddSide("You", home, Blue);
             AddSide("Foe", away, Pink);
+        }
+        foreach (var mon in party.Where(p => ours.Contains(p.Personality)).Concat(ActiveOpponents()).Where(m => m.Confused))
+            summary.Children.Add(T(Get(mon).Name + " · confused", 11, Gold));
+        if (ExtraSummary() != "")
+            AddExtra();
+        void AddExtra()
+        {
+            var text = T(ExtraSummary(), 11, Gold);
+            text.TextWrapping = TextWrapping.Wrap;
+            summary.Children.Add(text);
         }
         var button = Click(summary, () => { showField = !showField; Render(); }, custom ? "#413562" : "#25252F");
         button.ToolTip = "Turns remaining · ? means no verified timer. Click to adjust.";
@@ -229,7 +269,8 @@ partial class PanelWindow
         }
         Toggles("My", conditions.Player, manualPlayer, v => manualPlayer = v);
         Toggles("Foe", conditions.Rival, manualRival, v => manualRival = v);
-        page.Children.Add(Button("Reset to live conditions", () => { manualPlayer = manualRival = default; manualWeather = null; Render(); }));
+        FieldOptions();
+        page.Children.Add(Button("Reset to live conditions", () => { ResetExtras(); manualPlayer = manualRival = default; manualWeather = null; Render(); }));
         Note("Unknown effects (?) are omitted. Tap weather to cycle. Overrides reset after battle.");
     }
 

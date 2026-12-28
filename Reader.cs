@@ -83,6 +83,7 @@ internal sealed partial class Reader : IDisposable
         return module == 0 ? "Waiting for battle" : "Unrecognized game layout";
     }
 
+    public int VersionGroup { get; private set; } = 15;
     public async Task<(int Id, string Status)> Poll()
     {
         Party.Clear();
@@ -99,6 +100,13 @@ internal sealed partial class Reader : IDisposable
         {
             if (!Games.TryGetValue(ToUInt64(list, i + 4), out var game))
                 continue;
+            VersionGroup = game.Name switch
+            {
+                "X" or "Y" => 15,
+                "Omega Ruby" or "Alpha Sapphire" => 16,
+                "Sun" or "Moon" => 17,
+                _ => 18
+            };
             uint pid = ToUInt32(list, i);
             var target = await Call(Request.Target, 0, 0);
             if (target.Length != 4)

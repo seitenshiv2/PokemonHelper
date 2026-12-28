@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.9.0 · Local build
+
+- Speed comparison, move priority, predicted HP on hover and critical hit estimates.
+- Switch recommendations with entry and end-turn estimates. Log shows sampled changes and PP-based move inferences.
+- Party inspector, evolution and level-up guide, wild capture estimates and compact mode.
+- Field settings for terrain, Trick Room, Tailwind, confusion, Stealth Rock and Spikes. Recognized X/Y layouts read Tailwind, Stealth Rock and Spikes presence. Set additional layers manually.
+- Startup checks the public GitHub release version. Downloads remain manual.
+
+### Code cleanup
+
+- Shared move previews, speed calculations and battle guide data between views. Added tests for PP inference, switch hazards, priority and HP overlays.
+
 ## [2.8.0](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.8.0) · 2026-12-28
 
 ### Battle widget

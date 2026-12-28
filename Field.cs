@@ -59,6 +59,7 @@ partial class PanelWindow
         automatic = false;
         if (records.Length == 0)
         {
+            ResetExtras();
             manualWeather = null;
             manualPlayer = manualRival = default;
             inspecting = null;
@@ -202,7 +203,7 @@ partial class PanelWindow
         {
             var moves = new StackPanel();
             moves.Children.Add(MoveTable(rival, ally, enemy: true, compact: true));
-            if (rival.Stats is { Valid: true } defense)
+            if (!compactMode && rival.Stats is { Valid: true } defense)
                 moves.Children.Add(StatGrid(rival, defense));
             var panel = Box(moves, Surface, 4);
             panel.Margin = M(2);

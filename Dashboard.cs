@@ -230,7 +230,7 @@ partial class PanelWindow : Window
         ToolTip = "Search name or number · Esc returns to live"
     };
     readonly StackPanel page = new();
-    readonly UniformGrid tabs = new() { Rows = 1, Columns = 3, Margin = M(4) };
+    readonly UniformGrid tabs = new() { Rows = 1, Columns = 4, Margin = M(4) };
     readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PokemonHelper", "v2-bounds.txt");
     Member? foe;
@@ -293,7 +293,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.8.0", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.9.0", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -319,6 +319,11 @@ partial class PanelWindow : Window
         UpdateAnimationButton();
         DockPanel.SetDock(animation, Dock.Right);
         header.Children.Insert(1, animation);
+        var compactButton = Button("↕", () => { compactMode = !compactMode; Render(); });
+        compactButton.Width = 22;
+        compactButton.ToolTip = "Toggle compact mode";
+        DockPanel.SetDock(compactButton, Dock.Right);
+        header.Children.Insert(1, compactButton);
         head.Children.Add(header);
         status.Margin = M(3);
         head.Children.Add(status);
@@ -341,7 +346,7 @@ partial class PanelWindow : Window
             Choose(query.Text.Length == 0 ? 0 : 2);
         };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) query.Clear(); };
-        Loaded += async (_, _) => await Loop();
+        Loaded += async (_, _) => { _ = CheckUpdate(); await Loop(); };
         Render();
     }
     string connection = "Connecting to Azahar…";
@@ -356,11 +361,13 @@ partial class PanelWindow : Window
                 if (closed)
                     return;
                 party = reader.Party.ToArray();
+                versionGroup = reader.VersionGroup;
                 gen7 = reader.Gen7;
                 conditions = reader.Conditions;
                 enemyTeam = reader.EnemyTeam.ToArray();
                 SyncField(reader.Opponents.ToArray(), reader.Opponent, result.Id, reader.Field);
                 connection = result.Status;
+                Observe();
             }
             catch (Exception e) when (e is OperationCanceledException or System.Net.Sockets.SocketException or InvalidDataException)
             {
@@ -396,15 +403,23 @@ partial class PanelWindow : Window
     }
     void Render()
     {
+        bars.Clear();
         page.Children.Clear();
         tabs.Children.Clear();
         bool searching = query.Text.Length > 0;
         status.Text = searching ? "Manual search · Live to resume" : connection;
-        string[] names = ["Battle", "Switch", "Types"];
-        for (int i = 0; i < 3; i++)
+        string[] names = ["Battle", "Switch", "Types", "Log"];
+        for (int i = 0; i < names.Length; i++)
         {
             int n = i;
             tabs.Children.Add(Button(names[n], () => { if (n != 2) query.Clear(); Choose(n); }, i == tab));
+        }
+        if (updateStatus != "")
+            page.Children.Add(Button(updateStatus, () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Latest) { UseShellExecute = true })));
+        if (tab == 3)
+        {
+            BattleLog();
+            return;
         }
         Mon? shown = foe?.Current() ?? target;
         if (searching)
@@ -431,9 +446,14 @@ partial class PanelWindow : Window
             Strip(shown);
         if (!searching && enemy != null)
         {
-            if (enemyTeam.Length > 1 && (format != 2 || tab != 0))
+            if (enemyTeam.Length > 1 && (format != 2 || tab != 0) && (!compactMode || tab != 0))
                 EnemyStrip();
             ConditionsBar();
+            if (format > 1 && tab == 0)
+            {
+                var order = party.Where(p => ours.Contains(p.Personality)).Concat(ActiveOpponents()).Select(p => (Name: Get(p).Name, Speed: Speed(p, theirs.Contains(p.Personality)))).OrderBy(p => trick ? p.Speed : -p.Speed);
+                Note("Equal priority · " + string.Join(" → ", order.GroupBy(x => x.Speed).Select(g => $"{string.Join(" = ", g.Select(p => p.Name))} {g.Key}")));
+            }
         }
         if (tab == 2)
         {
@@ -454,8 +474,9 @@ partial class PanelWindow : Window
         }
         if (enemy == null && target != null)
             Types(target);
-        if (enemy != null)
-            Note((format > 1 ? "Red assumes all active foes can target it. " : "") + "Blue moves get STAB. Purple damage includes Reflect or Light Screen. Hover for details. Estimates include supported abilities and stat stages. Supported items, weather and screens included. No crits or hazards.");
+        Utilities(you, enemy);
+        if (enemy != null && !compactMode)
+            Note("Hover moves for HP and crit estimates. Blue = STAB · purple = screen. Main ranges exclude crits and residuals.");
     }
 
     string? Knockout(Member p, Mon? shown)
@@ -477,7 +498,7 @@ partial class PanelWindow : Window
             var stack = new StackPanel();
             stack.Children.Add(PartyPortrait(p));
             if (!p.Egg)
-                stack.Children.Add(Hp(p));
+                stack.Children.Add(TrackHp(p));
             if (StatusBadge(p) is { } statusBadge)
                 stack.Children.Add(statusBadge);
             else if (hasStatus)
@@ -554,9 +575,9 @@ partial class PanelWindow : Window
             card.Children.Add(hint);
             return;
         }
-        card.Children.Add(Portrait(m, accent));
+        card.Children.Add(Portrait(m, accent, compactMode));
         card.Children.Add(MoveTable(m, defender, enemy));
-        if (m.Stats is { Valid: true } stats)
+        if (!compactMode && m.Stats is { Valid: true } stats)
             card.Children.Add(StatGrid(m, stats));
     }
 
@@ -578,6 +599,9 @@ partial class PanelWindow : Window
         name.ToolTip = mon.Name;
         var identity = new WrapPanel();
         identity.Children.Add(name);
+        var other = accent == Pink ? Ally : foe;
+        if (other != null && format == 1)
+            identity.Children.Add(SpeedPill(m, other, accent == Pink));
         var ability = T(m.AbilityName, 11, accent, true);
         ability.Margin = new Thickness(6, 3, 0, 0);
         Describe(ability, m, true);
@@ -590,7 +614,7 @@ partial class PanelWindow : Window
             identity.Children.Add(labelNature);
         }
         info.Children.Add(Line(identity, T($"{m.Hp}/{m.MaxHp}", 11, Ink, true)));
-        info.Children.Add(Hp(m));
+        info.Children.Add(TrackHp(m));
         var heldItem = T(m.ItemName, 10, m.Item > 0 ? Gold : Muted);
         Describe(heldItem, m, false);
         tags.Children.Add(heldItem);
@@ -619,7 +643,7 @@ partial class PanelWindow : Window
             var calc = defender == null ? null : Hit(m, defender, id, enemy);
             int moveType = Damage.AttackType(m, id, Sky);
             double stab = Damage.Stab(m, id, Sky);
-            var label = T(Damage.MoveName(id) + (IsSpread(id, enemy) ? " *" : ""), 11, stab > 1 ? Blue : Ink, true);
+            var label = T(Damage.MoveName(id) + Priority(m, id, gen7) + (IsSpread(id, enemy) ? " *" : ""), 11, stab > 1 ? Blue : Ink, true);
             label.Margin = new Thickness(5, 0, 0, 0);
             var moveName = new Border { Child = label, BorderThickness = new Thickness(3, 0, 0, 0), BorderBrush = B("#" + colors[moveType]) };
             string damage = "—", ko = "—", color = Muted;
@@ -650,6 +674,13 @@ partial class PanelWindow : Window
             row.MinHeight = compact ? 15 : 17;
             row.ToolTip = Damage.MoveName(id) + " · " + Mon.Labels[moveType] + (stab > 1 ? $" · STAB ×{stab}" : "") +
                 (calc == null ? "" : "\n" + calc.Detail) + (enemy ? "\nClick to compare switch-ins" : "");
+            if (defender != null && calc is { High: > 0 })
+            {
+                row.Background = Brushes.Transparent;
+                row.ToolTip += $"\n{Math.Max(0, defender.Hp - calc.High)}–{Math.Max(0, defender.Hp - calc.Low)} HP left" + Critical(m, defender, id, enemy);
+                row.MouseEnter += (_, _) => PreviewHit(m, defender, id, enemy, true);
+                row.MouseLeave += (_, _) => PreviewHit(m, defender, id, enemy, false);
+            }
             if (m.Ability == 168 && moveType > 0 && id is not (165 or 237 or 311 or 363 or 449 or 546 or 718))
             {
                 row.ToolTip += $"\nProtean → {Mon.Labels[moveType]}";
@@ -690,8 +721,8 @@ partial class PanelWindow : Window
     {
         var grid = new UniformGrid { Rows = 1, Columns = 6, Margin = new Thickness(0, 5, 0, 0) };
         string[] labels = ["HP", "ATK", "DEF", "SPA", "SPD", "SPE"];
-        var adjusted = Damage.WeatherStats(m, stats, Sky, gen7);
-        int speed = Damage.EffectiveSpeed(m, adjusted, gen7);
+        var adjusted = Damage.WeatherStats(m, stats, Sky, gen7, terrain);
+        int speed = Speed(m, theirs.Contains(m.Personality));
         int attack = m.Ability == 62 && stats.Afflicted ? stats.Atk * 3 / 2 : stats.Atk;
         int defense = m.Ability == 63 && stats.Afflicted ? stats.Def * 3 / 2 : stats.Def;
         int[] values = [m.MaxHp, attack, defense, adjusted.SpA, adjusted.SpD, speed];
@@ -725,7 +756,9 @@ partial class PanelWindow : Window
                     double statusModifier = Damage.StatusSpeedMultiplier(m, gen7);
                     if (statusModifier < 1)
                         sources.Add("Paralysis");
-                    multiplier = (adjusted.Speed == stats.Speed ? 1 : 2) * Damage.SpeedItemMultiplier(m) * statusModifier;
+                    if (Wind(theirs.Contains(m.Personality)))
+                        sources.Add("Tailwind");
+                    multiplier = (Wind(theirs.Contains(m.Personality)) ? 2 : 1) * (adjusted.Speed == stats.Speed ? 1 : 2) * Damage.SpeedItemMultiplier(m) * statusModifier;
                     effect = string.Join(" + ", sources);
                 }
                 var bonus = Center($"×{multiplier:0.###}", multiplier < 1 ? Red : Blue, 10);
@@ -758,11 +791,16 @@ partial class PanelWindow : Window
         foreach (int id in ids)
             choices.Children.Add(Button(Damage.MoveName(id), () => { move = id; Render(); }, move == id));
         page.Children.Add(choices);
+        Recommend(enemy);
         var rows = new List<(Member m, Estimate e)>();
         bool unknown = false;
         foreach (var p in party.Where(p => p.Hp > 0 && !p.Egg))
         {
-            var hits = ids.Where(id => move == 0 || move == id).Select(id => Hit(enemy, p, id, true)).ToArray();
+            var entrant = ours.Contains(p.Personality) ? p : p with
+            {
+                Hp = Math.Max(0, p.Hp - Entry(p))
+            };
+            var hits = ids.Where(id => move == 0 || move == id).Select(id => Hit(enemy, entrant, id, true)).ToArray();
             unknown |= hits.Any(h => h.High == 0 && h.Detail is not ("Status move" or "Immune"));
             rows.Add((p, hits.OrderByDescending(h => h.High).ThenByDescending(h => h.Detail == "Immune").First()));
         }
@@ -775,16 +813,21 @@ partial class PanelWindow : Window
             if (StatusBadge(p) is { } badge)
                 identity.Children.Add(badge);
             stack.Children.Add(Line(identity, T($"{p.Hp} HP", 11, Muted)));
+            int hp = p.Hp - (ours.Contains(p.Personality) ? 0 : Entry(p));
+            if (hp <= 0)
+                stack.Children.Add(T("Faints on entry", 11, Red, true));
+            else if (hp != p.Hp || Residual(p) != 0)
+                stack.Children.Add(T($"Entry {hp - p.Hp} · End turn {Residual(p):+0;-0;0} HP", 10, Muted));
             stack.Children.Add(Line(T(h.Name, 11, Pink), T(h.High > 0 ? $"{h.Low}–{h.High} damage" : h.Detail, 11, Muted)));
             if (h.High > 0)
-                stack.Children.Add(Line(T($"{Math.Max(0, p.Hp - h.High)}–{Math.Max(0, p.Hp - h.Low)} HP left", 11, h.High >= p.Hp ? "#FF889D" : Green, true),
+                stack.Children.Add(Line(T($"{Math.Max(0, hp - h.High)}–{Math.Max(0, hp - h.Low)} HP left", 11, h.High >= hp ? "#FF889D" : Green, true),
                 T($"{h.Chance * 100:0.#}% KO", 11, h.Chance > 0 ? "#FF889D" : Muted, true)));
             var card = Click(stack, () => { picked = p.Personality; Choose(0); }, Surface, 6);
             card.ToolTip = h.Name + "\n" + h.Detail;
             card.Margin = M(2);
             page.Children.Add(card);
         }
-        Note("On hit. Includes supported abilities, weather, screens and items. No hazards or crits.");
+        Note("On hit. Includes supported abilities, weather, screens and items. HP left includes entry hazards, before end-turn effects and crits. Toxic assumes first tick.");
     }
     void Types(Mon? mon)
     {
@@ -950,6 +993,9 @@ partial class PanelWindow : Window
         }
         conditions = sample;
         enemyTeam = [drowzee, mime, machoke, third];
+        Choose(0);
+        if (!CheckTools(drowzee))
+            return 80;
         var originalParty = party.ToArray();
         foreach (int width in new[] { 211, 326 })
         {
@@ -1001,7 +1047,7 @@ partial class PanelWindow : Window
                 {
                     // Both outgoing tables must be stacked and visible before any interaction.
                     var headers = LabelsIn(page).Where(t => t.Text == "YOUR MOVES").ToArray();
-                    var rows = LabelsIn(page).Where(t => t.Text == "Quick Attack").ToArray();
+                    var rows = LabelsIn(page).Where(t => t.Text.StartsWith("Quick Attack")).ToArray();
                     if (headers.Length != 2 || rows.Length != 2 ||
                         rows[0].TranslatePoint(default, root).Y >= headers[1].TranslatePoint(default, root).Y ||
                         rows[1].TranslatePoint(default, root).Y + rows[1].ActualHeight > root.ActualHeight)

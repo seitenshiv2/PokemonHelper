@@ -27,6 +27,14 @@ Both downloads include .NET 8 and all artwork.
 
 Click **GIF** to pause animations. Click the **weather bar** to adjust screens on either side. Automatic screen timers require a recognized X/Y layout. Weather timers use recognized Gen 6 battles. **?** means the count is unverified. Choose **Reset to live conditions** to clear manual settings.
 
+## Local 2.9 controls
+
+- Hover a move for HP and critical hit estimates. Green is remaining HP, gold is the roll range and red is lost HP. Move order assumes equal priority.
+- Use **Switch** to compare reserves and **Log** for the last 250 observed events. PP changes suggest moves. Damage is the net change between samples.
+- Click **↕** for compact mode. Scroll below Battle for **Inspect** and **Wild catch odds**. These use base species data from PokéAPI. Conditional ball bonuses assume the named conditions.
+- Click the weather bar for manual field effects. Set extra Spikes layers manually. Toxic estimates use the first tick.
+- At launch the app checks GitHub for newer releases. Battle data stays local.
+
 ## Screenshots
 
 | Singles | Doubles | Switch-ins | Types |

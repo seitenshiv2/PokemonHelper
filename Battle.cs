@@ -20,6 +20,21 @@ internal sealed partial class Reader
     };
     internal record Member(int Species, int Form, uint Personality, int MaxHp, int Hp, bool Egg, int[] Moves)
     {
+        public bool Confused
+        {
+            get; init;
+        }
+        public uint IV
+        {
+            get; init;
+        }
+        public string EV { get; init; } = "";
+        public uint PP
+        {
+            get; init;
+        }
+        public int Points(int slot) => (int)(PP >> (8 * slot)) & 255;
+        public int HiddenType => 2 + Enumerable.Range(0, 6).Sum(i => (int)((IV >> (i * 5)) & 1) << i) * 15 / 63;
         public int Id => FormId(Species, Form);
         public string? Nature
         {
@@ -152,6 +167,9 @@ internal sealed partial class Reader
         return new(ToUInt16(data[start..]), data[start + 21] >> 3, ToUInt32(data[(start + 16)..]), hp,
             ToUInt16(data[0x160..]), (data[blockB + 55] & 0x40) != 0, moves)
         {
+            IV = ToUInt32(data[(blockB + 52)..]),
+            EV = string.Join(" / ", data.Slice(start + 22, 6).ToArray()),
+            PP = ToUInt32(data[(blockB + 34)..]),
             Ability = data[start + 12],
             Nature = data[start + 20] < Natures.Length ? Natures[data[start + 20]] : null,
             Item = ToUInt16(data[(start + 2)..]),
@@ -254,18 +272,22 @@ internal sealed partial class Reader
                 };
                 foe = foe with
                 {
+                    // Gen6 Studio battle::Pokemon::status_condition[kConfusion].
+                    Confused = !Gen7 && ToUInt32(window, i + 0x1C + 6 * 4) != 0,
                     Stats = currentStats.Adjust(window.AsSpan(stages, 7))
                 };
             }
             int slot = Party.FindIndex(m => m.Personality == foe.Personality);
             int moveOffset = i + (Gen7 ? 0x1FC : 0x116);
-            var moves = moveOffset + 56 <= window.Length
-                ? BattleMoves(window.AsSpan(moveOffset, 56))
-                : BattleMoves(await Read(low + (uint)moveOffset, 56));
+            var moveData = moveOffset + 56 <= window.Length
+                ? window[moveOffset..(moveOffset + 56)]
+                : await Read(low + (uint)moveOffset, 56);
+            var moves = BattleMoves(moveData);
             foe = foe with
             {
                 Hp = current,
                 Moves = moves ?? foe.Moves,
+                PP = moves == null ? foe.PP : ToUInt32(new byte[] { moveData[2], moveData[16], moveData[30], moveData[44] }),
                 LiveMoves = moves != null
             };
             if (!Gen7 && i + 20 <= length && ToUInt16(window, i + 18) < 776)

@@ -154,7 +154,7 @@ static class Tests
                    Item = 538
                }, 33, false).High != 24)
                 return 49;
-            byte[] screenData = new byte[0x130];
+            byte[] screenData = new byte[0x1A0];
             screenData[0] = 1;
             screenData[0x120] = 1;
             if (Reader.ParseSide(screenData, 0) != new Screens(true, false) ||

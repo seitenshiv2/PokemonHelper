@@ -92,7 +92,7 @@ internal static class Damage
     static int Mod(int value, int multiplier) => Math.Max(1, (int)(((long)value * multiplier + 2047) / 4096));
     public static int AttackType(Reader.Member user, int id, Weather sky = Weather.Clear)
     {
-        int type = MoveType(id);
+        int type = id == 237 ? user.HiddenType : MoveType(id);
         if (id == 311)
             return sky switch
             {
@@ -189,12 +189,14 @@ internal static class Damage
     // PokeAPI target 9 includes adjacent allies. Target 11 hits opponents only.
     static readonly HashSet<int> Nearby = [57, 89, 120, 153, 222, 435, 436, 482, 485, 523, 545, 570, 572, 586, 664, 693, 720];
     static readonly HashSet<int> AllFoes = [13, 51, 59, 75, 129, 145, 157, 181, 196, 239, 257, 284, 304, 314, 323, 330, 510, 522, 527, 547, 549, 555, 574, 591, 605, 614, 615, 616, 618, 619, 687, 691, 704, 728];
+    public static bool HitsAllies(int id) => Nearby.Contains(id);
     public static bool Spread(int id, int enemies, int allies) => AllFoes.Contains(id) ? enemies > 1 : Nearby.Contains(id) && enemies + allies > 2;
-    internal static Stats WeatherStats(Reader.Member member, Stats stats, Weather sky, bool gen7)
+    internal static Stats WeatherStats(Reader.Member member, Stats stats, Weather sky, bool gen7, int terrain = 0)
     {
         bool sun = sky is Weather.Sun or Weather.HarshSun;
         bool doubleSpeed = member.Ability switch
         {
+            207 => terrain == 13,
             33 => sky is Weather.Rain or Weather.HeavyRain, // Swift Swim
             34 => sun, // Chlorophyll
             146 => sky == Weather.Sand, // Sand Rush
@@ -253,6 +255,7 @@ internal static class Damage
         };
     }
 
+    public static bool Grounded(Reader.Member m) => m.Equipped == 278 || (m.Ability != 26 && m.Equipped != 541 && !m.Current().Types.Contains(3));
     public static Estimate Calculate(Reader.Member user, Reader.Member foe, int id, bool gen7, bool spread = false, Modifiers field = default)
     {
         if (!moves.TryGetValue(id, out var m))
@@ -269,8 +272,9 @@ internal static class Damage
         bool sash = (def == 5 || held == 275) && foe.Hp == foe.MaxHp;
         int power = id switch
         {
-            360 or 486 => SpeedPower(id, EffectiveSpeed(user, WeatherStats(user, a, sky, gen7), gen7),
-                EffectiveSpeed(foe, WeatherStats(foe, d, sky, gen7), gen7)),
+            360 or 486 => SpeedPower(id, EffectiveSpeed(user, WeatherStats(user, a, sky, gen7, field.Terrain), gen7) * (field.Tailwind ? 2 : 1),
+                EffectiveSpeed(foe, WeatherStats(foe, d, sky, gen7, field.Terrain), gen7) * (field.RivalWind ? 2 : 1)),
+            237 => 60,
             216 => Math.Max(1, a.Friendship * 2 / 5),
             218 => Math.Max(1, (255 - a.Friendship) * 2 / 5),
             284 or 323 => Math.Max(1, 150 * user.Hp / user.MaxHp),
@@ -288,8 +292,8 @@ internal static class Damage
         if (fixedDamage > 0)
             return Estimate.FromRolls(m.Name, foe.Hp,
             [factor == 0 ? 0 : sash ? Math.Min(foe.Hp - 1, fixedDamage) : fixedDamage], [fixedDamage]);
-        if (m.Hits is not (1 or 2) || power < 1 || id is 237 or 363 or 546 or 718
-            or 206 or 610 or 480 or 524 or 497)
+        if (m.Hits is not (1 or 2) || power < 1 || id is 363 or 546 or 718
+            or 206 or 610 or 497)
             return new(m.Name, "Conditional move · no estimate");
         if (factor == 0)
             return new(m.Name, "Immune");
@@ -299,6 +303,21 @@ internal static class Damage
         int attack = id == 492 ? d.Atk : physical ? offense.Atk : offense.SpA;
         bool hitsDefense = physical || id is 473 or 540 or 548;
         int defense = hitsDefense ? guard.Def : guard.SpD;
+        bool critical = (field.Critical || id is 480 or 524 || ability == 196 && d.Status is Ailment.Poison or Ailment.Toxic) && def is not (4 or 75);
+        if (critical && id != 492 && a.BaseStats is { } original)
+        {
+            var baseOffense = WeatherStats(user, original, sky, gen7);
+            attack = Math.Max(attack, physical ? baseOffense.Atk : baseOffense.SpA);
+        }
+        if (critical && d.BaseStats is { } initial)
+        {
+            var baseGuard = WeatherStats(foe, initial, sky, gen7);
+            defense = Math.Min(defense, hitsDefense ? baseGuard.Def : baseGuard.SpD);
+        }
+        if (field.Terrain == type && type is 12 or 13 or 14 && Grounded(user))
+            power = Mod(power, 6144);
+        if (Grounded(foe) && ((field.Terrain == 18 && type == 16) || (field.Terrain == 12 && id is 89 or 222 or 523)))
+            power = Mod(power, 2048);
         if (id == 263 && a.Status is Ailment.Burn or Ailment.Paralysis or Ailment.Poison or Ailment.Toxic)
             power *= 2;
         if (id == 512 && user.Item == 0)
@@ -308,6 +327,9 @@ internal static class Damage
         power = AbilityPower(id, power, type, ability, def, gen7);
         if (id is 76 or 669 && (rain || sky is Weather.Hail or Weather.Sand))
             power = Mod(power, 2048);
+        if ((ability == 138 && a.Status == Ailment.Burn && !physical) || (ability == 137 && a.Status is Ailment.Poison or Ailment.Toxic && physical))
+            power = Mod(power, 6144);
+
         if (ability == 159 && sky == Weather.Sand && type is 5 or 6 or 9)
             power = Mod(power, 5325);
         if (Gear.Boost(item) == type)
@@ -339,6 +361,8 @@ internal static class Damage
             defense = Mod(defense, 6144);
         if (held == 227 && !hitsDefense && foe.Species == 366)
             defense *= 2;
+        if (def == 179 && hitsDefense && field.Terrain == 12)
+            defense = Mod(defense, 6144);
         if (def == 169 && hitsDefense)
             defense *= 2;
         if (def == 63 && hitsDefense && d.Afflicted)
@@ -350,6 +374,8 @@ internal static class Damage
             basic = Mod(basic, 6144);
         if ((sun && type == 11) || (rain && type == 10))
             basic = Mod(basic, 2048);
+        if (critical)
+            basic = basic * 3 / 2;
         double stab = Stab(user, id, sky);
         int final = 4096;
         if (def is 111 or 116 or 232 && factor > 1)
@@ -369,7 +395,9 @@ internal static class Damage
             final = Mod(final, 5324);
         if (item == 268 && factor > 1)
             final = Mod(final, 4915);
-        bool screened = (physical ? field.Reflect : field.LightScreen) && ability != 151 && id is not (280 or 706);
+        if (critical && ability == 97)
+            final = Mod(final, 6144);
+        bool screened = !critical && (physical ? field.Reflect : field.LightScreen) && ability != 151 && id is not (280 or 706);
         if (screened)
             final = Mod(final, field.Multi ? 2732 : 2048);
         // Each landed strike has 16 equally likely rolls. Round down after
