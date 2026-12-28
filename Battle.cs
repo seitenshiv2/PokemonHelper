@@ -337,7 +337,7 @@ internal sealed partial class Reader
         var marked = Opponents.Where(m => m.Species == species).ToArray();
         if (marked.Length == 1)
             Opponent = marked[0];
-        if (opponents.Count > 0)
+        if (byAddress.Count > 0)
         {
             var mine = Party.Select(m => m.Personality).ToHashSet();
             var table = LocateTeams(window, low, byAddress, mine);
@@ -348,15 +348,7 @@ internal sealed partial class Reader
                 var info = await Read(table.Value.Config, 2);
                 if (info[0] <= 1 && info[1] <= 2 && (!Gen7 || info[1] < 2))
                 {
-                    Field = GetLineup(table.Value.Teams, info[1] + 1);
-                    if (Field != null)
-                    {
-                        EnemyTeam.AddRange(table.Value.Teams[1].Concat(table.Value.Teams[3]).Where(m => !m.Egg));
-                        MergeBattleTeam(Party, table.Value.Teams[0], hasMenuOrder);
-                        Opponents.Clear();
-                        Opponents.AddRange(table.Value.Teams.SelectMany(t => t).Where(m => Field.Enemies.Contains(m.Personality)));
-                        Opponent = Opponents.FirstOrDefault(m => m.Species == species) ?? Opponents.First();
-                    }
+                    ApplyLineup(table.Value.Teams, info[1] + 1, species, hasMenuOrder);
                 }
             }
         }
@@ -501,7 +493,19 @@ internal sealed partial class Reader
         }
     }
 
-    internal static Lineup? GetLineup(Member[][] teams, int count)
+    internal void ApplyLineup(Member[][] teams, int count, int species, bool hasMenuOrder)
+    {
+        // A team can have reserves but no active Pokémon during a knockout.
+        // Discard all species-marker candidates, including same-species reserves.
+        Field = GetLineup(teams, count);
+        EnemyTeam.AddRange(teams[1].Concat(teams[3]).Where(m => !m.Egg));
+        MergeBattleTeam(Party, teams[0], hasMenuOrder);
+        Opponents.Clear();
+        Opponents.AddRange(EnemyTeam.Where(m => Field.Enemies.Contains(m.Personality)));
+        Opponent = Opponents.FirstOrDefault(m => m.Species == species) ?? Opponents.FirstOrDefault();
+    }
+
+    internal static Lineup GetLineup(Member[][] teams, int count)
     {
         // Team 0 is the player, 1 the opposing trainer. In a multi battle
         // teams 2 and 3 supply the respective partners. Do not promote a
@@ -515,7 +519,7 @@ internal sealed partial class Reader
         }
         var allies = Front(0);
         var enemies = Front(1);
-        return allies.Length > 0 && enemies.Length > 0 ? new(count, allies, enemies) : null;
+        return new(count, allies, enemies);
     }
 
     static int FormId(int species, int form) => (species, form) switch

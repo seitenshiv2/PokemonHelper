@@ -377,7 +377,11 @@ partial class PanelWindow : Window
                 gen7 = reader.Gen7;
                 conditions = reader.Conditions;
                 enemyTeam = reader.EnemyTeam.ToArray();
-                SyncField(reader.Opponents.ToArray(), reader.Opponent, result.Id, reader.Field);
+                // While the client and server are swapping slots, retain only
+                // the last confirmed allied positions. No stale foe or bench.
+                var field = reader.BetweenReads && automatic
+                    ? new Reader.Lineup(format, ours.ToArray(), []) : reader.Field;
+                SyncField(reader.Opponents.ToArray(), reader.Opponent, result.Id, field);
                 connection = result.Status;
                 ReadLog(reader, result.Id);
             }
@@ -462,6 +466,16 @@ partial class PanelWindow : Window
             FieldControls();
         if (party.Length > 0)
             Strip(shown);
+        if (!searching && automatic && enemy == null)
+        {
+            if (tab == 0 && you != null)
+                Side(you, null, false);
+            Note(enemyTeam.Length > 0 && enemyTeam.All(m => m.Hp == 0)
+                ? "Opposing team defeated." : "Waiting for the next opponent…");
+            if (tab == 0 && you != null)
+                Utilities(you, null);
+            return;
+        }
         if (!searching && enemy != null)
         {
             if (enemyTeam.Length > 1 && (format != 2 || tab != 0) && (!compactMode || tab != 0))
@@ -903,6 +917,73 @@ partial class PanelWindow : Window
                 yield return child;
     }
 
+    bool CheckKnockout(Member sample)
+    {
+        var lapras = sample with
+        {
+            Species = 131,
+            Personality = 131
+        };
+        var cinccino = sample with
+        {
+            Species = 573,
+            Personality = 573
+        };
+        var delphox = sample with
+        {
+            Species = 655,
+            Personality = 655
+        };
+        var down = lapras with
+        {
+            Hp = 0
+        };
+        var lead = party[2];
+        void PollTeam(int count, params Member[] team)
+        {
+            using var reader = new Reader();
+            reader.Party.AddRange(party);
+            reader.Opponents.AddRange(team.Where(m => m.Hp > 0));
+            reader.ApplyLineup([[lead], team, [], []], count, lapras.Species, true);
+            enemyTeam = reader.EnemyTeam.ToArray();
+            SyncField(reader.Opponents.ToArray(), reader.Opponent, lapras.Species, reader.Field);
+            Observe(1);
+            Choose(0);
+        }
+        PollTeam(1, lapras, cinccino, delphox);
+        if (foe != lapras || Ally != lead)
+            return false;
+        PollTeam(1, down, cinccino, delphox);
+        PollTeam(1, down, cinccino, delphox);
+        var labels = LabelsIn(page).Select(t => t.Text).ToArray();
+        if (!automatic || Ally != lead || foe != null || target != null || roster.Length != 0 || theirs.Count != 0 ||
+            labels.Any(t => t is "Single" or "Lapras" or "Cinccino" or "Delphox") ||
+            !labels.Contains("Waiting for the next opponent…") || !labels.Contains(Get(lead).Name))
+            return false;
+        PollTeam(1, cinccino, down, delphox);
+        if (foe != cinccino || Ally != lead || log.Count(e => e.Kind == EventKind.Start) != 1 ||
+            log.Count(e => e.Kind == EventKind.Exit && e.Name == "Lapras" && e.Text.Contains("fainted")) != 1)
+            return false;
+        PollTeam(2, down, cinccino, delphox);
+        if (foe != cinccino || theirs.Count != 1 || roster.Length != 1 || format != 2)
+            return false;
+        PollTeam(1, down);
+        if (foe != null || Ally != lead || !LabelsIn(page).Any(t => t.Text == "Opposing team defeated."))
+            return false;
+        PollTeam(1, down, lapras with
+        {
+            Personality = 999
+        });
+        if (foe != null || target != null)
+            return false;
+        SyncField([], null, 0);
+        Observe();
+        log.Clear();
+        enemyTeam = [];
+        SyncField([sample], sample, sample.Species, new Reader.Lineup(1, [lead.Personality], [sample.Personality]));
+        return true;
+    }
+
     public int CheckLayout(bool preview)
     {
         Member Make(int id, int hp, int[] moves, Stats stats) => new(id, 0, (uint)id, hp, hp, false, moves)
@@ -1028,6 +1109,8 @@ partial class PanelWindow : Window
                 return 73;
         }
         conditions = sample;
+        if (!CheckKnockout(drowzee))
+            return 82;
         enemyTeam = [drowzee, mime, machoke, third];
         Choose(0);
         if (!CheckTools(drowzee))

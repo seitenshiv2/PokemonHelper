@@ -83,9 +83,14 @@ internal sealed partial class Reader : IDisposable
         return module == 0 ? "Waiting for battle" : "Unrecognized game layout";
     }
 
+    internal bool BetweenReads
+    {
+        get; private set;
+    }
     public int VersionGroup { get; private set; } = 15;
     public async Task<(int Id, string Status)> Poll()
     {
+        BetweenReads = false;
         Party.Clear();
         battleModule = 0;
         Conditions = default;
@@ -132,7 +137,7 @@ internal sealed partial class Reader : IDisposable
             }
             // PKLab active_foe is a plaintext species number, not a PK6.
             int id = ToUInt16(await Read(game.Active, 2));
-            if (id < 1 || id > game.Max)
+            if (id > game.Max || (id == 0 && !verified))
                 return (0, game.Name + " · Waiting for battle");
             var match = await MatchBattle(game, id, hasMenuOrder);
             if (match == null && !verified && Field == null)
@@ -145,11 +150,21 @@ internal sealed partial class Reader : IDisposable
                 Field = null;
                 Opponents.Clear();
                 Opponent = null;
+                BetweenReads = true;
                 return (0, "Switching…");
+            }
+            if (Field is { Enemies.Length: 0 })
+                return (0, game.Name + (EnemyTeam.Any(m => m.Hp > 0) ? " · Waiting for the next opponent" : " · Opposing team defeated"));
+            if (Field == null && verified && match == null)
+            {
+                BetweenReads = true;
+                Opponents.Clear();
+                Opponent = null;
+                return (0, game.Name + " · Updating field…");
             }
             if (Field != null && Opponent != null)
                 return (Opponent.Id, game.Name + " · Auto · " + new[] { "", "Single", "Double", "Triple" }[Field.Count]);
-            return (match ?? id, game.Name + (match == null ? " · Base typing" : " · Live"));
+            return (match ?? id, game.Name + " · Live");
         }
         return (0, "Waiting for a Gen 6 or 7 game");
     }

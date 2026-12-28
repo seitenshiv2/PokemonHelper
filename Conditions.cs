@@ -8,7 +8,7 @@ internal enum Weather
 {
     Clear, Sun, Rain, Hail, Sand, HeavyRain, HarshSun, Winds
 }
-internal readonly record struct Modifiers(Weather Weather = Weather.Clear, bool Reflect = false, bool LightScreen = false, bool Multi = false, bool Tailwind = false, bool RivalWind = false, int Terrain = 0, bool Critical = false);
+internal readonly record struct Modifiers(Weather Weather = Weather.Clear, bool Reflect = false, bool LightScreen = false, bool Multi = false, bool Tailwind = false, bool RivalWind = false, int Terrain = 0, bool Critical = false, Aura Auras = Aura.None);
 
 internal static class Gear
 {
@@ -209,12 +209,22 @@ partial class PanelWindow
     ScreenOverrides manualPlayer, manualRival;
     Screens? Home => manualPlayer.Apply(conditions.Player);
     Screens? Away => manualRival.Apply(conditions.Rival);
-    Weather Sky => party.Where(m => ours.Contains(m.Personality)).Concat(roster.Where(m => theirs.Contains(m.Personality)))
-        .Any(m => m.Ability is 13 or 76) ? Weather.Clear : manualWeather ?? conditions.Sky ?? Weather.Clear;
-    Modifiers Effects(bool incoming)
+    IEnumerable<Reader.Member> ActiveMembers => party.Where(m => ours.Contains(m.Personality))
+        .Concat(roster.Where(m => theirs.Contains(m.Personality))).Where(m => m.Hp > 0 && !m.Egg);
+    Weather Sky => ActiveMembers.Any(m => m.Ability is 13 or 76) ? Weather.Clear : manualWeather ?? conditions.Sky ?? Weather.Clear;
+    Modifiers Effects(bool incoming, Reader.Member? user = null, Reader.Member? defender = null)
     {
         var side = (incoming ? Home : Away) ?? default;
-        return new(Sky, side.Reflect, side.LightScreen, format > 1, Wind(incoming), Wind(!incoming), terrain);
+        var player = incoming ? defender : user;
+        // A switch preview replaces the selected active slot, or the lead if viewing the bench.
+        uint? outgoing = null;
+        if (player != null && !ours.Contains(player.Personality) && ours.Count > 0)
+            outgoing = picked.HasValue && ours.Contains(picked.Value) ? picked : ours[0];
+        var extra = Aura.None;
+        foreach (var m in ActiveMembers)
+            if (m.Personality != outgoing && m.Personality != user?.Personality && m.Personality != defender?.Personality)
+                extra |= Damage.AuraOf(m.Ability);
+        return new(Sky, side.Reflect, side.LightScreen, format > 1, Wind(incoming), Wind(!incoming), terrain, Auras: extra);
     }
     void ConditionsBar()
     {

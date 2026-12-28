@@ -109,6 +109,8 @@ static class Tests
                 Hp = 200,
                 MaxHp = 200
             };
+            if (!CheckAuras(attacker))
+                return 83;
             if (!CheckFieldTables(attacker))
                 return 40;
             var frog = attacker with
@@ -560,6 +562,53 @@ static class Tests
         clock.Reset();
         return clock.Update([sample, sample], false) == null;
     }
+    static bool CheckAuras(Reader.Member sample)
+    {
+        var target = sample with
+        {
+            Species = 132,
+            Personality = 2,
+            Hp = 70
+        };
+        var xerneas = sample with
+        {
+            Species = 716,
+            Ability = 187
+        };
+        foreach (bool seven in new[] { false, true })
+        {
+            Estimate Moon(int ability, int item = 0, int defense = 0, Aura extra = Aura.None) =>
+                Damage.Calculate(xerneas with
+                {
+                    Ability = ability,
+                    Item = item
+                }, target with
+                {
+                    Ability = defense
+                },
+                    585, seven, field: new(Auras: extra));
+            var both = Moon(187, 644);
+            if (Moon(0).High != 64 || Moon(187).Low != 72 || Moon(187).High != 85 ||
+                Moon(0, 644).High != 78 || both.High != 102 || !both.Detail.Contains("Pixie Plate") ||
+                !both.Detail.Contains("Fairy Aura") || Moon(187, defense: 188).High != 49 ||
+                Moon(0, defense: 187).High != 85 || Moon(187, extra: Aura.Fairy).High != 85 ||
+                Moon(188, extra: Aura.Fairy).High != 49 || Moon(186, 240).High != 64 ||
+                Moon(103, 644).High != 64)
+                return false;
+            int High(int move, int item = 0, int ability = 0) =>
+                Damage.Calculate(sample with
+                {
+                    Item = item,
+                    Ability = ability
+                }, target, move, seven).High;
+            if (High(94) != 41 || High(94, 307) != 49 || High(399) != 37 || High(399, 240) != 44 ||
+                High(399, 0, 186) != 48 || High(399, 0, 187) != 37 || High(399, 307) != 37 ||
+                High(94, 644) != 41 || High(94, 240) != 41)
+                return false;
+        }
+        return true;
+    }
+
     static bool CheckFieldTables(Reader.Member member)
     {
         if (!CheckTurnClock(member))

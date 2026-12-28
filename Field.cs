@@ -36,7 +36,7 @@ partial class PanelWindow
             }
             if (enemyChanged)
             {
-                pinned = field.Enemies.Where(id => !theirs.Contains(id)).Select(id => (uint?)id).FirstOrDefault() ?? field.Enemies.First();
+                pinned = field.Enemies.OrderBy(id => theirs.Contains(id)).Select(id => (uint?)id).FirstOrDefault();
                 move = 0;
             }
             if (changed || enemyChanged)
@@ -47,7 +47,7 @@ partial class PanelWindow
             ours.AddRange(field.Allies);
             theirs.Clear();
             theirs.AddRange(field.Enemies);
-            foe = records.FirstOrDefault(m => m.Personality == pinned) ?? marked ?? records.FirstOrDefault();
+            foe = records.FirstOrDefault(m => m.Personality == pinned) ?? records.FirstOrDefault();
             target = foe == null ? null : Get(foe);
             return;
         }
@@ -140,7 +140,7 @@ partial class PanelWindow
     bool IsSpread(int id, bool enemy) => format > 1 && !singleTarget &&
         Damage.Spread(id, enemy ? ours.Count : theirs.Count, enemy ? theirs.Count : ours.Count);
     Estimate Hit(Member user, Member defender, int id, bool enemy) =>
-        Damage.Calculate(user, defender, id, gen7, IsSpread(id, enemy), Effects(enemy));
+        Damage.Calculate(user, defender, id, gen7, IsSpread(id, enemy), Effects(enemy, user, defender));
 
     void EvaluateThreats()
     {
@@ -223,7 +223,7 @@ partial class PanelWindow
         }
         if (!automatic)
             page.Children.Add(modes);
-        else if (format != 2)
+        else if (format != 2 && ours.Count > 0)
             page.Children.Add(Button("In battle · " + string.Join(" + ", party.Where(p => ours.Contains(p.Personality)).Select(p => Get(p).Name)), () => { picked = ours[0]; Render(); }));
         bool showChoices = format == 2 && tab == 0
             ? !automatic && roster.Length > theirs.Count

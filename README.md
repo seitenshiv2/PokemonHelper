@@ -2,7 +2,7 @@
 
 An always-on-top battle companion for **Azahar on Windows x64**. Works with Pokémon X/Y, Omega Ruby/Alpha Sapphire, Sun/Moon and Ultra Sun/Ultra Moon.
 
-**[Download PokemonHelper.exe](https://github.com/seitenshiv2/PokemonHelper/releases/latest/download/PokemonHelper.exe)** · [Portable ZIP](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.9.1/PokemonHelper-v2.9.1-win-x64.zip) · [Changelog](CHANGELOG.md)
+**[Download PokemonHelper.exe](https://github.com/seitenshiv2/PokemonHelper/releases/latest/download/PokemonHelper.exe)** · [Portable ZIP](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.9.2/PokemonHelper-v2.9.2-win-x64.zip) · [Changelog](CHANGELOG.md)
 
 1. Run `PokemonHelper.exe`. If you chose the ZIP, extract it first. Both downloads include .NET 8 and the artwork.
 2. Enable RPC in Azahar at `127.0.0.1:45987`, then start your game. Pokémon Helper only reads game data.
@@ -13,15 +13,15 @@ An always-on-top battle companion for **Azahar on Windows x64**. Works with Pok�
 | --- | --- | --- | --- |
 | ![Damage against both opponents in doubles](docs/doubles.png) | ![Switch recommendation and incoming damage](docs/switch.png) | ![Type matchups](docs/types.png) | ![Battle log](docs/log.png) |
 
-- **Battle** tracks switches in singles, doubles and triples. Compare damage, KO odds, Speed and priority. Hover over moves for HP previews and critical hit estimates.
+- **Battle** tracks switches in singles, doubles and triples. Compare damage, KO odds, Speed and priority. Hover over moves for HP previews, aura and item boosts, and critical hit estimates.
 - **Switch** recommends a reserve and shows how much damage each teammate could take.
 - **Types** groups weaknesses, resistances and immunities. Search offline by name or Pokédex number.
-- **Log** records switches, HP changes, status and moves inferred from PP drops.
-- **Inspect** shows IVs, EVs, friendship, evolutions and upcoming moves. Check wild catch odds by Poké Ball.
+- **Log** records switches, HP changes and moves inferred from PP. Gen 6 battles also show turns when available.
+- **Inspect** shows opponent IVs, EVs, friendship and upcoming moves. Right-click a party sprite in automatic mode to inspect a teammate. Check wild catch odds by Poké Ball.
 
 Includes Mega Evolutions, animated sprites, item and ability tooltips, weather and screen effects, and a compact mode.
 
-**Coming in 2.9.2** · Gen 6 turn tracking, opponent inspection and a manual update button beside **GIF**.
+Click the download icon beside **GIF** to check for updates.
 
 <details>
 <summary>Build from source and credits</summary>

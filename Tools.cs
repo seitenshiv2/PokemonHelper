@@ -123,7 +123,7 @@ partial class PanelWindow
     {
         if (id is 49 or 69 or 82 or 101)
             return "";
-        var hit = Damage.Calculate(m, d, id, gen7, IsSpread(id, enemy), Effects(enemy) with
+        var hit = Damage.Calculate(m, d, id, gen7, IsSpread(id, enemy), Effects(enemy, m, d) with
         {
             Critical = true
         });
@@ -243,6 +243,8 @@ partial class PanelWindow
     int? loggedTurn;
     void ReadLog(Reader reader, int species)
     {
+        if (reader.BetweenReads)
+            return;
         if (species == 0 && reader.Field == null)
         {
             if (connection.Contains("Waiting for battle") || connection.StartsWith("Waiting for a Gen"))
@@ -272,9 +274,9 @@ partial class PanelWindow
     string TurnTitle(int number) => clock.Relative ? $"Turn {number} · estimated" : $"Turn {number}";
     void Observe(int? turn = null)
     {
-        if (foe == null)
+        if (foe == null && !automatic)
         {
-            if (previous.Count > 0)
+            if (previousField != "")
                 Record(new(EventKind.End, "Battle signal ended"));
             previous.Clear();
             previousRivals.Clear();
@@ -283,7 +285,7 @@ partial class PanelWindow
         }
         var active = party.Where(p => ours.Contains(p.Personality)).Concat(ActiveOpponents())
             .DistinctBy(m => m.Personality).ToDictionary(m => m.Personality);
-        if (previous.Count == 0)
+        if (previousField == "")
         {
             loggedTurn = null;
             Record(new(EventKind.Start, "Battle started!"));
@@ -293,10 +295,14 @@ partial class PanelWindow
             Record(new(EventKind.Turn, TurnTitle(current)));
             loggedTurn = current;
         }
+        var fainted = new List<LogEvent>();
         foreach (var old in previous.Values.Where(m => !active.ContainsKey(m.Personality)))
         {
             var now = party.Concat(enemyTeam).FirstOrDefault(p => p.Personality == old.Personality);
-            Record(new(EventKind.Exit, now?.Hp == 0 ? " fainted!" : " left the field.", Get(old).Name, previousRivals.Contains(old.Personality)));
+            if (now?.Hp == 0)
+                fainted.Add(new(EventKind.Exit, " fainted!", Get(old).Name, previousRivals.Contains(old.Personality)));
+            else
+                Record(new(EventKind.Exit, " left the field.", Get(old).Name, previousRivals.Contains(old.Personality)));
         }
         // Group simultaneous observations without guessing an exact turn or attributing HP loss to a move.
         var actions = new List<LogEvent>();
@@ -340,6 +346,8 @@ partial class PanelWindow
         }
         foreach (var action in actions)
             Record(action);
+        foreach (var exit in fainted)
+            Record(exit);
         foreach (var effect in effects)
             Record(effect);
         var state = $"{conditions.WeatherLabel(null)} · You {conditions.Player?.ToString() ?? "?"} · Foe {conditions.Rival?.ToString() ?? "?"}";
@@ -489,6 +497,27 @@ partial class PanelWindow
     {
         var m = Ally!;
         if (!Priority(m, 98, false).Contains("+1") || Speed(m, false) != 50 || !guide["L657"].Any())
+            return false;
+        var original = party;
+        var partner = m with
+        {
+            Personality = 9999,
+            Ability = 187
+        };
+        var reserve = m with
+        {
+            Personality = 9998,
+            Ability = 0
+        };
+        party = [.. party, partner, reserve];
+        int baseline = Hit(m, target, 585, false).High;
+        ours.Add(partner.Personality);
+        int boosted = Hit(m, target, 585, false).High;
+        ours.Remove(partner.Personality);
+        party = party.Select(p => p.Personality == m.Personality ? p with { Ability = 187 } : p).ToArray();
+        bool cleared = Effects(false, reserve, target).Auras == Aura.None && Effects(true, target, reserve).Auras == Aura.None;
+        party = original;
+        if (!cleared || boosted <= baseline || baseline != Hit(m, target, 585, false).High)
             return false;
         var normal = Hit(m, target, 352, false);
         var critical = Damage.Calculate(m, target, 352, false, field: Effects(false) with

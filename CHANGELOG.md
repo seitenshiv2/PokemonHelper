@@ -1,11 +1,22 @@
 # Changelog
 
-## 2.9.2 · Local build
+## [2.9.2](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.9.2)
+
+### Bug fixes
+
+- Fairy Aura and Dark Aura now affect matching moves from either side, including active partners. Duplicate auras count once. Aura Break reverses the boost.
+- Damage tooltips show matching held-item boosts such as Pixie Plate, Mind Plate and Black Glasses. The calculator combines power modifiers before rounding.
+- After a knockout, the widget keeps your active Pokémon visible, clears stale matchups and waits for the next confirmed opponent. The log stays in the same battle.
+
+### Features
 
 - Added a manual update button beside GIF with a confirmation prompt, checksum verification and backup. Removed the startup check.
 - Gen 6 battle logs group events by verified field counter changes. Mid-battle numbering can be estimated. Gen 7 logs keep the events without numbering.
 - Inspect follows the opposing Pokémon. Right-click a party sprite in automatic mode to inspect a teammate.
-- Added checks for switching twice, delayed animations, repeated reads and both inspection targets.
+
+### Code cleanup
+
+- Separated lineup selection from species detection. Added regression tests for knockouts, doubles, duplicate species, delayed switches, turn tracking, both inspection targets, aura effects and matching held items.
 
 ## [2.9.1](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.9.1)
 

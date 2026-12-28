@@ -78,6 +78,12 @@ internal record Estimate(string Name, string Detail, int Low = 0, int High = 0, 
     }
 }
 
+[Flags]
+internal enum Aura
+{
+    None = 0, Dark = 1, Fairy = 2, Break = 4
+}
+
 internal static class Damage
 {
     record Move(string Name, int Type, int Category, int Six, int Seven, int Hits);
@@ -167,7 +173,18 @@ internal static class Damage
         };
         return immune ? 0 : factor;
     }
-    static int AbilityPower(int id, int power, int type, int ability, int def, bool gen7)
+    internal static Aura AuraOf(int ability) => ability switch
+    {
+        186 => Aura.Dark,
+        187 => Aura.Fairy,
+        188 => Aura.Break,
+        _ => Aura.None
+    };
+
+    // Combine fixed-point modifiers before rounding the move's base power.
+    static int Chain(int first, int second) => (first * second + 2048) / 4096;
+
+    static int AbilityPowerModifier(int id, int power, int type, int ability, int def, bool gen7)
     {
         int mod = ability switch
         {
@@ -184,7 +201,7 @@ internal static class Damage
             mod /= 2;
         if (type == 10 && def == 87)
             mod = mod * 5 / 4;
-        return Mod(power, mod);
+        return mod;
     }
     // PokeAPI target 9 includes adjacent allies. Target 11 hits opponents only.
     static readonly HashSet<int> Nearby = [57, 89, 120, 153, 222, 435, 436, 482, 485, 523, 545, 570, 572, 586, 664, 693, 720];
@@ -324,20 +341,24 @@ internal static class Damage
             power *= 2;
         if (id == 282 && Gear.Removable(foe))
             power = Mod(power, 6144);
-        power = AbilityPower(id, power, type, ability, def, gen7);
+        var auras = field.Auras | AuraOf(ability) | AuraOf(foe.Ability);
+        var matching = type switch
+        {
+            17 => Aura.Dark,
+            18 => Aura.Fairy,
+            _ => Aura.None
+        };
+        int auraMod = (matching & auras) == 0 ? 4096 : (auras & Aura.Break) != 0 ? 3072 : 5448;
+        int itemMod = Gear.Boost(item) == type ? 4915 :
+            Gear.Gem(item) == type ? 5325 : item == (physical ? 266 : 267) ? 4505 : 4096;
+        int powerMod = AbilityPowerModifier(id, power, type, ability, def, gen7);
         if (id is 76 or 669 && (rain || sky is Weather.Hail or Weather.Sand))
-            power = Mod(power, 2048);
+            powerMod = Chain(powerMod, 2048);
         if ((ability == 138 && a.Status == Ailment.Burn && !physical) || (ability == 137 && a.Status is Ailment.Poison or Ailment.Toxic && physical))
-            power = Mod(power, 6144);
-
+            powerMod = Chain(powerMod, 6144);
         if (ability == 159 && sky == Weather.Sand && type is 5 or 6 or 9)
-            power = Mod(power, 5325);
-        if (Gear.Boost(item) == type)
-            power = Mod(power, 4915);
-        else if (Gear.Gem(item) == type)
-            power = Mod(power, 5325);
-        else if (item == (physical ? 266 : 267))
-            power = Mod(power, 4505);
+            powerMod = Chain(powerMod, 5325);
+        power = Mod(power, Chain(Chain(powerMod, auraMod), itemMod));
         bool pinch = user.Hp * 3 <= user.MaxHp && (ability, type) is (65, 12) or (66, 10) or (67, 11) or (68, 7);
         int attackMod = ability switch
         {
@@ -426,6 +447,19 @@ internal static class Damage
         }
         var first = m.Hits == 2 ? (from x in rolls from y in rolls select First(x) + y).ToArray() : rolls.Select(First).ToArray();
         var estimate = Estimate.FromRolls(m.Name, foe.Hp, first, [rolls.Min() * m.Hits, rolls.Max() * m.Hits]);
+        if (auraMod != 4096)
+        {
+            string source = matching + " Aura" + (auraMod == 3072 ? " + Aura Break" : "");
+            estimate = estimate with
+            {
+                Detail = estimate.Detail + $"\n{source} · move power ×{auraMod / 4096d:0.##}"
+            };
+        }
+        if (itemMod != 4096)
+            estimate = estimate with
+            {
+                Detail = estimate.Detail + $"\n{user.ItemName} · move power ×{itemMod / 4096d:0.##}"
+            };
         if (burnPenalty)
             estimate = estimate with
             {
