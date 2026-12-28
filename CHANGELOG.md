@@ -1,0 +1,15 @@
+# Changelog
+
+## [2.8.0](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.8.0) · 2026-12-28
+
+### Battle widget
+
+- Compare move damage and KO odds against both opponents in doubles without switching targets.
+- Follow verified party menu order and show status badges.
+- Apply paralysis to Speed and burn to physical damage, including supported ability and move exceptions.
+- Display remaining weather and screen turns when available. Keep known counts visible when manual settings match live conditions.
+
+### Code cleanup
+
+- [165ab33](https://github.com/seitenshiv2/PokemonHelper/commit/165ab33e3c695914bfd058f7947284dcd3b2be40) split the battle card into reusable portrait, move table and stat components. Party badges and damage calculations now share one status model. Removed an unused party panel.
+- [2a80b9d](https://github.com/seitenshiv2/PokemonHelper/commit/2a80b9dc9dac651d304b9bbb5eaeb6b4bfb90e4d) shared battle data checks between weather and team tracking, centralized turn labels and added countdown and expiry tests.
