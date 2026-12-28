@@ -279,6 +279,7 @@ partial class PanelWindow : Window
         Closed += (_, _) =>
         {
             closed = true;
+            ApplyUpdate();
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -293,7 +294,8 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.9.1", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.9.2", 13, Ink, true));
+        handle.ToolTip = "Drag to move";
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -319,6 +321,16 @@ partial class PanelWindow : Window
         UpdateAnimationButton();
         DockPanel.SetDock(animation, Dock.Right);
         header.Children.Insert(1, animation);
+        var updates = Button("\uE896", async () => await CheckUpdate());
+        var glyph = (TextBlock)updates.Child;
+        glyph.FontFamily = new FontFamily("Segoe MDL2 Assets");
+        glyph.FontSize = 12;
+        glyph.Foreground = B(Blue);
+        updates.Width = 24;
+        updates.ToolTip = "Check for updates";
+        System.Windows.Automation.AutomationProperties.SetName(updates, "Check for updates");
+        DockPanel.SetDock(updates, Dock.Right);
+        header.Children.Insert(1, updates);
         var compactButton = Button("↕", () => { compactMode = !compactMode; Render(); });
         compactButton.Width = 22;
         compactButton.ToolTip = "Toggle compact mode";
@@ -346,7 +358,7 @@ partial class PanelWindow : Window
             Choose(query.Text.Length == 0 ? 0 : 2);
         };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) query.Clear(); };
-        Loaded += async (_, _) => { _ = CheckUpdate(); await Loop(); };
+        Loaded += async (_, _) => await Loop();
         Render();
     }
     string connection = "Connecting to Azahar…";
@@ -367,7 +379,7 @@ partial class PanelWindow : Window
                 enemyTeam = reader.EnemyTeam.ToArray();
                 SyncField(reader.Opponents.ToArray(), reader.Opponent, result.Id, reader.Field);
                 connection = result.Status;
-                Observe();
+                ReadLog(reader, result.Id);
             }
             catch (Exception e) when (e is OperationCanceledException or System.Net.Sockets.SocketException or InvalidDataException)
             {
@@ -378,7 +390,7 @@ partial class PanelWindow : Window
                 connection = e is InvalidDataException ? "Invalid RPC response" : "Offline · Check Azahar RPC";
             }
             static string Key(Member? m) => m == null ? "-" : m + string.Join(',', m.Moves);
-            string key = connection + conditions + target?.Id + Key(foe) + picked + string.Join(",", ours) + "|" + string.Join(",", theirs) + string.Join(";", party.Concat(roster).Concat(enemyTeam).Select(Key));
+            string key = connection + loggedTurn + conditions + target?.Id + Key(foe) + picked + string.Join(",", ours) + "|" + string.Join(",", theirs) + string.Join(";", party.Concat(roster).Concat(enemyTeam).Select(Key));
             if (last != key && !closed)
             {
                 last = key;
@@ -419,7 +431,7 @@ partial class PanelWindow : Window
             tabs.Children.Add(Button(names[n], () => { if (n != 2) query.Clear(); Choose(n); }, i == tab));
         }
         if (updateStatus != "")
-            page.Children.Add(Button(updateStatus, () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Latest) { UseShellExecute = true })));
+            page.Children.Add(Button(updateStatus, UpdateButton));
         if (tab == 3)
         {
             BattleLog();
@@ -491,6 +503,7 @@ partial class PanelWindow : Window
             return null;
         return p.Moves.Where(id => id > 0).Select(id => Hit(p, foe, id, false)).FirstOrDefault(h => h.Chance == 1)?.Name;
     }
+    uint? inspectedAlly;
     void Strip(Mon? shown)
     {
         bool hasStatus = party.Any(p => !p.Egg && (p.Hp == 0 || p.Stats?.Afflicted == true));
@@ -520,8 +533,20 @@ partial class PanelWindow : Window
             tile.Margin = new Thickness(1);
             if (good)
                 tile.Effect = new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 0, BlurRadius = 7, Opacity = .7, Color = ko != null ? Colors.Gold : Colors.SpringGreen };
-            tile.MouseRightButtonUp += (_, _) => { if (!automatic && p.Hp > 0 && !p.Egg && roster.Length > 0) { Replace(ours, p.Personality); Render(); } };
+            tile.MouseRightButtonUp += (_, e) =>
+            {
+                if (p.Egg)
+                    return;
+                if (automatic || roster.Length == 0)
+                    inspectedAlly = inspectedAlly == p.Personality ? null : p.Personality;
+                else if (p.Hp > 0)
+                    Replace(ours, p.Personality);
+                e.Handled = true;
+                Render();
+            };
             tile.ToolTip = p.Egg ? "Egg" : Get(p).Name + $" · {p.Hp}/{p.MaxHp} HP\n{p.ItemName} · {p.AbilityName}" + (score.Move == null ? "" : $"\n{score.Move} · {score.Factor}×");
+            if (!p.Egg && (automatic || roster.Length == 0))
+                tile.ToolTip += "\nRight-click to inspect";
             if (ko != null)
                 tile.ToolTip += $"\n{ko} · guaranteed KO on hit";
             if (risk != null)
@@ -531,6 +556,11 @@ partial class PanelWindow : Window
             strip.Children.Add(tile);
         }
         page.Children.Add(strip);
+        if ((automatic || roster.Length == 0) && party.FirstOrDefault(p => p.Personality == inspectedAlly && !p.Egg) is { } teammate)
+        {
+            page.Children.Add(Button("Close party details", () => { inspectedAlly = null; Render(); }));
+            Inspect(teammate);
+        }
     }
     static Grid Row(UIElement a, UIElement b, UIElement c)
     {

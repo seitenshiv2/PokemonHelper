@@ -39,6 +39,12 @@ class Program
             var result = reader.Poll().GetAwaiter().GetResult();
             Console.WriteLine($"{result.Status} · opponent {result.Id}");
             Console.WriteLine(reader.Conditions);
+            if (reader.Field is { } lineup && !reader.Gen7)
+            {
+                var clock = new Reader.TurnClock();
+                var live = reader.Party.Concat(reader.Opponents).Where(m => lineup.Allies.Contains(m.Personality) || lineup.Enemies.Contains(m.Personality));
+                Console.WriteLine($"Turn {clock.Update(live, reader.EnemyTeam.Count == 1)}");
+            }
             if (reader.Field != null)
                 foreach (var m in reader.Party.Concat(reader.Opponents).Where(m => reader.Field.Allies.Contains(m.Personality) || reader.Field.Enemies.Contains(m.Personality)))
                     Console.WriteLine($"On field: {m.Current().Name} · {m.AbilityName} · {string.Join("/", m.Current().Types.Select(t => Mon.Labels[t]))} · types {m.TypeCode:X} · stages {m.Stats?.StageCode:X}");

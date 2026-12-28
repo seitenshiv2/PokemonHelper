@@ -20,6 +20,14 @@ internal sealed partial class Reader
     };
     internal record Member(int Species, int Form, uint Personality, int MaxHp, int Hp, bool Egg, int[] Moves)
     {
+        public int? FieldTurns
+        {
+            get; init;
+        }
+        public int? ClientTurns
+        {
+            get; init;
+        }
         public bool Confused
         {
             get; init;
@@ -285,6 +293,10 @@ internal sealed partial class Reader
             var moves = BattleMoves(moveData);
             foe = foe with
             {
+                // Gen6 Studio battle/native/pokemon.h: four 14-byte move slots,
+                // then ten bytes from ability through padding, then u16 turn_count.
+                FieldTurns = !Gen7 && moves != null && moveOffset + 68 <= window.Length
+                    ? ToUInt16(window, moveOffset + 66) : null,
                 Hp = current,
                 Moves = moves ?? foe.Moves,
                 PP = moves == null ? foe.PP : ToUInt32(new byte[] { moveData[2], moveData[16], moveData[30], moveData[44] }),
@@ -421,13 +433,72 @@ internal sealed partial class Reader
                         valid = false;
                         break;
                     }
-                    teams[team][pos] = b;
+                    teams[team][pos] = b with
+                    {
+                        ClientTurns = a.FieldTurns
+                    };
                 }
             }
             if (valid)
                 return (config, teams, managerOffset);
         }
         return null;
+    }
+
+    // A counter is personal to a battler's current stint on the field. At the
+    // command menu both copies agree. During animations the server runs ahead.
+    internal sealed class TurnClock
+    {
+        Dictionary<uint, int> last = new();
+        public int? Current
+        {
+            get; private set;
+        }
+        public bool Relative
+        {
+            get; private set;
+        }
+        public void Reset()
+        {
+            Current = null;
+            Relative = false;
+            last.Clear();
+        }
+        public int? Update(IEnumerable<Member> field, bool loneOpponent)
+        {
+            var next = new Dictionary<uint, int>();
+            foreach (var m in field)
+            {
+                if (m.ClientTurns is not int n || n != m.FieldTurns || !next.TryAdd(m.Personality, n))
+                    return Current;
+            }
+            if (next.Count < 2)
+                return Current;
+            int max = next.Values.Max();
+            var deltas = next.Where(p => last.ContainsKey(p.Key)).Select(p => p.Value - last[p.Key]).Distinct().ToArray();
+            if (Current == null)
+            {
+                Current = max + 1;
+                Relative = max > 0 && !loneOpponent;
+            }
+            else if (deltas.Length == 1 && deltas[0] >= 0)
+                Current += deltas[0];
+            else if (deltas.Length == 0)
+            {
+                // All slots changed. Do not count a forced replacement as a turn.
+                Current += next.Values.Min();
+                Relative = true;
+            }
+            else if (deltas.Any(d => d < 0))
+            {
+                Current = max + 1;
+                Relative = true;
+            }
+            else
+                return Current;
+            last = next;
+            return Current;
+        }
     }
 
     internal static Lineup? GetLineup(Member[][] teams, int count)

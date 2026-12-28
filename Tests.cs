@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using static System.BitConverter;
@@ -6,10 +7,58 @@ namespace PokemonHelper;
 
 static class Tests
 {
+    static bool CheckUpdater()
+    {
+        byte[] bytes = "sample release"u8.ToArray();
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var release = new
+        {
+            draft = false,
+            prerelease = false,
+            tag_name = "v3.0.0",
+            assets = new[] { new { name = "PokemonHelper.exe", state = "uploaded", size = bytes.Length, digest = "sha256:" + digest, browser_download_url = ReleaseAsset.Releases + "/download/v3.0.0/PokemonHelper.exe" } }
+        };
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(release);
+        var asset = ReleaseAsset.Parse(json, new Version(2, 9, 2));
+        if (asset == null || ReleaseAsset.Parse(json, new Version(3, 0, 0, 0)) != null ||
+            ReleaseAsset.Parse(System.Text.Json.JsonSerializer.SerializeToElement(release with
+            {
+                prerelease = true
+            }), new Version(2, 9, 2)) != null)
+            return false;
+        var folder = Directory.CreateTempSubdirectory("HelperTests-");
+        string installed = Path.Combine(folder.FullName, "original"), stage = Path.Combine(folder.FullName, "new"), backup = Path.Combine(folder.FullName, "previous");
+        try
+        {
+            File.WriteAllText(installed, "original");
+            File.WriteAllBytes(stage, new byte[bytes.Length]);
+            try
+            {
+                asset.Install(stage, installed, backup);
+                return false;
+            }
+            catch (InvalidDataException) { }
+            if (File.ReadAllText(installed) != "original" || File.Exists(backup))
+                return false;
+            File.WriteAllBytes(stage, bytes);
+            asset.Install(stage, installed, backup);
+            return File.ReadAllBytes(installed).SequenceEqual(bytes) && File.ReadAllText(backup) == "original";
+        }
+        finally
+        {
+            File.Delete(installed);
+            File.Delete(stage);
+            File.Delete(backup);
+            folder.Delete();
+        }
+    }
+
     public static async Task<int> Run()
     {
         try
         {
+            if (!CheckUpdater())
+                return 81;
             if (!Mon.All.Take(807).Select(m => m.Id).SequenceEqual(Enumerable.Range(1, 807)))
                 return 1;
             foreach (var m in Mon.All)
@@ -483,8 +532,38 @@ static class Tests
         return party[0].Personality == first.Personality && party[0].Hp == 4 && party[1] == second;
     }
 
+    static bool CheckTurnClock(Reader.Member sample)
+    {
+        Reader.Member At(uint id, int shown, int? server = null) => sample with
+        {
+            Personality = id,
+            ClientTurns = shown,
+            FieldTurns = server ?? shown
+        };
+        var clock = new Reader.TurnClock();
+        // Xerneas -> Greninja -> Gengar against the same Pupitar.
+        if (clock.Update([At(1, 0), At(2, 0)], true) != 1 ||
+            clock.Update([At(3, 0, 1), At(2, 0, 1)], true) != 1 ||
+            clock.Update([At(3, 1), At(2, 1)], true) != 2 ||
+            clock.Update([At(4, 0, 1), At(2, 1, 2)], true) != 2 ||
+            clock.Update([At(4, 1), At(2, 2)], true) != 3 ||
+            clock.Update([At(4, 1), At(2, 2)], true) != 3 ||
+            clock.Update([At(4, 4), At(2, 5)], true) != 6)
+            return false;
+        clock.Reset();
+        if (clock.Update([At(4, 1), At(2, 2)], true) != 3 || clock.Relative)
+            return false;
+        clock.Reset();
+        if (clock.Update([At(1, 0), At(2, 0), At(3, 0), At(4, 0)], false) != 1 ||
+           clock.Update([At(1, 1), At(2, 1), At(3, 1), At(4, 1)], false) != 2)
+            return false;
+        clock.Reset();
+        return clock.Update([sample, sample], false) == null;
+    }
     static bool CheckFieldTables(Reader.Member member)
     {
+        if (!CheckTurnClock(member))
+            return false;
         const uint low = 0x81F0000;
         var data = new byte[4096];
         var records = new Dictionary<uint, Reader.Member>();

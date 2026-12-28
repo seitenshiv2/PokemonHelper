@@ -1,8 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Net.Http;
-using System.Text.Json;
 using Member = PokemonHelper.Reader.Member;
 
 namespace PokemonHelper;
@@ -231,7 +229,7 @@ partial class PanelWindow
 
     enum EventKind
     {
-        Start, End, Entry, Exit, Move, Health, Status, Field
+        Start, End, Turn, Entry, Exit, Move, Health, Status, Field
     }
     record LogEvent(EventKind Kind, string Text, string Name = "", bool Rival = false, string Detail = "", int Delta = 0)
     {
@@ -241,7 +239,28 @@ partial class PanelWindow
     Dictionary<uint, Member> previous = new();
     HashSet<uint> previousRivals = [];
     string previousField = "";
-    int actionNumber;
+    readonly Reader.TurnClock clock = new();
+    int? loggedTurn;
+    void ReadLog(Reader reader, int species)
+    {
+        if (species == 0 && reader.Field == null)
+        {
+            if (connection.Contains("Waiting for battle") || connection.StartsWith("Waiting for a Gen"))
+            {
+                clock.Reset();
+                loggedTurn = null;
+                Observe();
+            }
+            return;
+        }
+        if (!gen7 && reader.Field is { } field)
+        {
+            var battlers = party.Concat(roster).Where(m => field.Allies.Contains(m.Personality) || field.Enemies.Contains(m.Personality));
+            Observe(clock.Update(battlers, enemyTeam.Length == 1));
+        }
+        else if (gen7 || clock.Current == null)
+            Observe();
+    }
     bool showPP;
     void Record(LogEvent entry)
     {
@@ -250,7 +269,8 @@ partial class PanelWindow
             log.RemoveAt(0);
     }
 
-    void Observe()
+    string TurnTitle(int number) => clock.Relative ? $"Turn {number} · estimated" : $"Turn {number}";
+    void Observe(int? turn = null)
     {
         if (foe == null)
         {
@@ -265,8 +285,13 @@ partial class PanelWindow
             .DistinctBy(m => m.Personality).ToDictionary(m => m.Personality);
         if (previous.Count == 0)
         {
-            actionNumber = 0;
+            loggedTurn = null;
             Record(new(EventKind.Start, "Battle started!"));
+        }
+        if (turn is int current && loggedTurn == null)
+        {
+            Record(new(EventKind.Turn, TurnTitle(current)));
+            loggedTurn = current;
         }
         foreach (var old in previous.Values.Where(m => !active.ContainsKey(m.Personality)))
         {
@@ -313,18 +338,20 @@ partial class PanelWindow
                 if (old.Moves[i] > 0 && (m.Moves[i] == old.Moves[i] || m.Moves[i] == 0) && m.Points(i) < old.Points(i))
                     actions.Add(new(EventKind.Move, Damage.MoveName(old.Moves[i]), name, rival, $"{m.Points(i)} PP left"));
         }
-        if (actions.Count > 0)
-            actionNumber++;
         foreach (var action in actions)
-            Record(action with
-            {
-                Delta = actionNumber
-            });
+            Record(action);
         foreach (var effect in effects)
             Record(effect);
         var state = $"{conditions.WeatherLabel(null)} · You {conditions.Player?.ToString() ?? "?"} · Foe {conditions.Rival?.ToString() ?? "?"}";
         if (state != previousField)
             Record(new(EventKind.Field, state));
+        // A fast-forward read can include both the last move and the new
+        // command menu. Finish the prior turn before opening the next one.
+        if (turn is int next && next != loggedTurn)
+        {
+            Record(new(EventKind.Turn, TurnTitle(next)));
+            loggedTurn = next;
+        }
         previousField = state;
         previousRivals = theirs.ToHashSet();
         previous = active;
@@ -334,9 +361,9 @@ partial class PanelWindow
     {
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         controls.Children.Add(Button("PP", () => { showPP = !showPP; Render(); }, showPP));
-        controls.Children.Add(Button("Clear", () => { log.Clear(); actionNumber = 0; Render(); }));
+        controls.Children.Add(Button("Clear", () => { log.Clear(); loggedTurn = null; Render(); }));
         page.Children.Add(Line(T("Battle log", 14, Ink, true), controls));
-        Note("* Move inferred from PP. HP changes are net values between reads.");
+        Note("* Move inferred from PP. HP is the net change between reads." + (gen7 ? " Turn counter unavailable in Gen 7." : ""));
         if (showPP)
             foreach (var m in previous.Values)
             {
@@ -345,18 +372,14 @@ partial class PanelWindow
             }
         if (log.Count == 0)
             Note("Waiting for battle events.");
-        int lastAction = 0;
         foreach (var e in log)
         {
-            bool start = e.Kind == EventKind.Start;
-            if (start || e.Kind == EventKind.Move && e.Delta != lastAction)
+            if (e.Kind is EventKind.Start or EventKind.Turn)
             {
-                lastAction = e.Delta;
-                var header = Box(Line(T(start ? e.Text : $"Action {e.Delta}", 12, Ink, true), T(e.Time, 10, Muted)), start ? "#49396F" : "#28283A", 5, 3);
+                var header = Box(Line(T(e.Text, 12, Ink, true), T(e.Time, 10, Muted)), e.Kind == EventKind.Start ? "#49396F" : "#28283A", 5, 3);
                 header.Margin = new Thickness(0, 7, 0, 3);
                 page.Children.Add(header);
-                if (start)
-                    continue;
+                continue;
             }
             var line = T("", 12);
             line.TextWrapping = TextWrapping.Wrap;
@@ -461,24 +484,7 @@ partial class PanelWindow
             page.Children.Add(Line(T(name, 11), T(name == "Master" ? "100%" : $"{CatchOdds(m, rate, beast ? .1 : mult) * 100:0.#}%", 11, Green, true)));
     }
 
-    string updateStatus = "";
-    const string Latest = "https://github.com/seitenshiv2/PokemonHelper/releases/latest";
-    static readonly System.Net.Http.HttpClient http = new() { Timeout = TimeSpan.FromSeconds(8) };
-    async Task CheckUpdate()
-    {
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/seitenshiv2/PokemonHelper/releases/latest");
-            request.Headers.UserAgent.ParseAdd("PokemonHelper/2.9.1");
-            using var result = await http.SendAsync(request);
-            using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync());
-            if (Version.TryParse(json.RootElement.GetProperty("tag_name").GetString()?.TrimStart('v'), out var latest) && latest > typeof(Program).Assembly.GetName().Version)
-                updateStatus = "Update " + latest + " available";
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { return; }
-        if (!closed && updateStatus != "")
-            Render();
-    }
+
     bool CheckTools(Member target)
     {
         var m = Ally!;
@@ -507,7 +513,7 @@ partial class PanelWindow
         {
             PP = 4
         };
-        Observe();
+        Observe(1);
         party[2] = old with
         {
             PP = 3,
@@ -534,6 +540,11 @@ partial class PanelWindow
         Observe();
         if (!log.Any(x => x.Kind == EventKind.Move && x.Rival && x.Text == "Psybeam"))
             return false;
+        Observe(2);
+        Observe(2);
+        if (!log.Where(e => e.Kind == EventKind.Turn).Select(e => e.Text).SequenceEqual(new[] { "Turn 1", "Turn 2" }) ||
+            log.Last().Kind != EventKind.Turn)
+            return false;
         roster = [target];
         Choose(3);
         if (!log.Any(x => x.Kind == EventKind.Move && x.Text == "Round") || !log.Any(x => x.Kind == EventKind.Health && x.Delta == -4))
@@ -541,17 +552,24 @@ partial class PanelWindow
         party[2] = old;
         inspect = capture = compactMode = true;
         Choose(0);
+        if (!LabelsIn(page).Any(t => t.Text == "Inspect Drowzee") || LabelsIn(page).Any(t => t.Text == "Inspect Frogadier"))
+            return false;
+        inspectedAlly = m.Personality;
+        Render();
+        if (!LabelsIn(page).Any(t => t.Text.StartsWith("Frogadier ·")))
+            return false;
+        inspectedAlly = null;
         inspect = capture = compactMode = false;
         return true;
     }
 
     void Utilities(Member? you, Member? enemy)
     {
-        if (you != null)
+        if ((enemy ?? you) is { } subject)
         {
-            page.Children.Add(Button("Inspect " + Get(you).Name, () => { inspect = !inspect; Render(); }, inspect));
+            page.Children.Add(Button("Inspect " + Get(subject).Name, () => { inspect = !inspect; Render(); }, inspect));
             if (inspect)
-                Inspect(you);
+                Inspect(subject);
         }
         if (enemy != null)
         {

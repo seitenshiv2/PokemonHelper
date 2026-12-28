@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.2 · Local build
+
+- Added a manual update button beside GIF with a confirmation prompt, checksum verification and backup. Removed the startup check.
+- Gen 6 battle logs group events by verified field counter changes. Mid-battle numbering can be estimated. Gen 7 logs keep the events without numbering.
+- Inspect follows the opposing Pokémon. Right-click a party sprite in automatic mode to inspect a teammate.
+- Added checks for switching twice, delayed animations, repeated reads and both inspection targets.
+
 ## [2.9.1](https://github.com/seitenshiv2/PokemonHelper/releases/tag/v2.9.1)
 
 - Redesigned Log with chronological battle messages, color-coded sides, action headers and percentage HP changes. Scroll up to pause following new entries. Toggle PP for current move counts.
