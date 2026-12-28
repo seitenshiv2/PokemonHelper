@@ -1,7 +1,5 @@
 using System.Globalization;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -31,7 +29,6 @@ internal static class Coverage
 
 partial class PanelWindow
 {
-    readonly StackPanel partyPanel = new();
     Reader.Member[] party = [];
 
     static readonly Lazy<BitmapSource> sheet = new(() =>

@@ -88,6 +88,33 @@ internal sealed partial class Reader
     static readonly string[] Orders = ("ABCD ABDC ACBD ACDB ADBC ADCB BACD BADC BCAD BCDA BDAC BDCA " +
         "CABD CADB CBAD CBDA CDAB CDBA DABC DACB DBAC DBCA DCAB DCBA").Split();
     const int Size = 0x158 + 28, Stride = 0x1E4;
+    internal static Ailment StoredStatus(byte flags) => flags switch
+    {
+        0 => Ailment.None,
+        <= 7 => Ailment.Sleep,
+        8 => Ailment.Poison,
+        16 => Ailment.Burn,
+        32 => Ailment.Freeze,
+        64 => Ailment.Paralysis,
+        128 => Ailment.Toxic,
+        _ => Ailment.None
+    };
+
+    // PKLab _battle_status: the five major conditions have separate entries.
+    internal static Ailment BattleStatus(ReadOnlySpan<byte> record, bool gen7, Ailment stored)
+    {
+        int start = gen7 ? 0x28 : 0x20;
+        int stride = gen7 ? 8 : 4;
+        ReadOnlySpan<Ailment> kinds = [Ailment.Paralysis, Ailment.Sleep, Ailment.Freeze, Ailment.Burn, Ailment.Poison];
+        for (int i = 0; i < kinds.Length; i++)
+        {
+            if ((record[start + i * stride] & 7) == 0)
+                continue;
+            return kinds[i] == Ailment.Poison && stored == Ailment.Toxic ? Ailment.Toxic : kinds[i];
+        }
+        return Ailment.None;
+    }
+
     static Member? Decode(ReadOnlySpan<byte> record)
     {
         if (record.IndexOfAnyExcept((byte)0) < 0)
@@ -129,21 +156,52 @@ internal sealed partial class Reader
             Nature = data[start + 20] < Natures.Length ? Natures[data[start + 20]] : null,
             Item = ToUInt16(data[(start + 2)..]),
             Stats = new Stats(data[0x15C], ToUInt16(data[0x164..]), ToUInt16(data[0x166..]),
-                ToUInt16(data[0x16A..]), ToUInt16(data[0x16C..]), friendship, (data[0x158] & 16) != 0, ToUInt16(data[0x168..]))
+                ToUInt16(data[0x16A..]), ToUInt16(data[0x16C..]), friendship, StoredStatus(data[0x158]), ToUInt16(data[0x168..]))
         };
     }
 
-    async Task ReadParty(Game game)
+    // X 1.0: GameManager -> DataManager -> savedata::PokemonTeam.
+    // The team header precedes PKLab's first core by 0x8C bytes. Confirm every
+    // PokemonParam::core pointer before trusting this layout on any title.
+    internal const int TeamHeader = 0x8C;
+    internal static int[]? MenuOrder(ReadOnlySpan<byte> data, uint firstCore)
+    {
+        int count = data[24];
+        if (count is < 1 or > 6)
+            return null;
+        var slots = new int[count];
+        int used = 0;
+        for (int index = 0; index < count; index++)
+        {
+            uint address = ToUInt32(data[(4 * index)..]);
+            uint offset = address - (firstCore - TeamHeader);
+            if (offset < 28 || offset > data.Length - 8 || offset % 4 != 0)
+                return null;
+            uint delta = ToUInt32(data[((int)offset + 4)..]) - firstCore;
+            if (delta % Stride != 0 || delta / Stride >= 6)
+                return null;
+            int slot = (int)(delta / Stride);
+            if ((used & (1 << slot)) != 0)
+                return null;
+            used |= 1 << slot;
+            slots[index] = slot;
+        }
+        return slots;
+    }
+
+    async Task<bool> ReadParty(Game game)
     {
         Gen7 = game.Max > 721;
-        var party = await Read(game.Party, 5 * Stride + Size);
-        for (int slot = 0; slot < 6; slot++)
+        var data = await Read(game.Party - TeamHeader, TeamHeader + 5 * Stride + Size);
+        var order = MenuOrder(data, game.Party);
+        foreach (int slot in order ?? [0, 1, 2, 3, 4, 5])
         {
-            var member = Decode(party.AsSpan(slot * Stride, Size));
+            var member = Decode(data.AsSpan(TeamHeader + slot * Stride, Size));
             if (member == null || member.Species < 1 || member.Species > game.Max)
                 break;
             Party.Add(member);
         }
+        return order != null;
     }
     static int[]? BattleMoves(ReadOnlySpan<byte> data)
     {
@@ -159,7 +217,7 @@ internal sealed partial class Reader
         }
         return moves;
     }
-    async Task<int?> MatchBattle(Game game, int species)
+    async Task<int?> MatchBattle(Game game, int species, bool hasMenuOrder)
     {
         if (Party.Count == 0)
             return null;
@@ -189,18 +247,14 @@ internal sealed partial class Reader
             int stages = i + (Gen7 ? 0x1EA : 0x104);
             if (stages + 7 <= window.Length && foe.Stats is Stats stats)
             {
-                int status = i + (Gen7 ? 0x28 : 0x20), step = Gen7 ? 8 : 4;
-                bool other = false;
-                for (int k = 0; k < 5; k++)
-                    if (k != 3 && (window[status + k * step] & 7) != 0)
-                        other = true;
+                var status = BattleStatus(window.AsSpan(i), Gen7, stats.Status);
+                var currentStats = stats with
+                {
+                    Status = status
+                };
                 foe = foe with
                 {
-                    Stats = stats.Adjust(window.AsSpan(stages, 7),
-                    (window[status + 3 * step] & 7) != 0) with
-                    {
-                        OtherStatus = other
-                    }
+                    Stats = currentStats.Adjust(window.AsSpan(stages, 7))
                 };
             }
             int slot = Party.FindIndex(m => m.Personality == foe.Personality);
@@ -264,12 +318,7 @@ internal sealed partial class Reader
                     if (Field != null)
                     {
                         EnemyTeam.AddRange(table.Value.Teams[1].Concat(table.Value.Teams[3]).Where(m => !m.Egg));
-                        foreach (var m in table.Value.Teams[0])
-                        {
-                            int idx = Party.FindIndex(p => p.Personality == m.Personality);
-                            if (idx >= 0)
-                                Party[idx] = m;
-                        }
+                        MergeBattleTeam(Party, table.Value.Teams[0], hasMenuOrder);
                         Opponents.Clear();
                         Opponents.AddRange(table.Value.Teams.SelectMany(t => t).Where(m => Field.Enemies.Contains(m.Personality)));
                         Opponent = Opponents.FirstOrDefault(m => m.Species == species) ?? Opponents.First();
@@ -283,6 +332,19 @@ internal sealed partial class Reader
             1 => FormId(species, forms.First()),
             _ => species
         };
+    }
+
+    internal static void MergeBattleTeam(List<Member> party, Member[] ordered, bool hasMenuOrder)
+    {
+        // Preserve the verified party menu order even when the lead switches.
+        // Otherwise use the battle order, keeping unlisted slots such as eggs.
+        int next = 0;
+        for (int i = 0; i < party.Count; i++)
+        {
+            var match = ordered.FirstOrDefault(m => m.Personality == party[i].Personality);
+            if (match != null)
+                party[i] = hasMenuOrder ? match : ordered[next++];
+        }
     }
 
     // Gen6 Studio Manager: two copies of the ordered team lists, each

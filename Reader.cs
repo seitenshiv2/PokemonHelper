@@ -113,7 +113,7 @@ internal sealed partial class Reader : IDisposable
                 if (selected.Length != 4 || ToUInt32(selected) != pid)
                     throw new InvalidDataException("RPC target changed.");
             }
-            await ReadParty(game);
+            bool hasMenuOrder = await ReadParty(game);
             bool verified = false;
             if (game.Active == 0x084208C8)
             {
@@ -126,7 +126,7 @@ internal sealed partial class Reader : IDisposable
             int id = ToUInt16(await Read(game.Active, 2));
             if (id < 1 || id > game.Max)
                 return (0, game.Name + " · Waiting for battle");
-            var match = await MatchBattle(game, id);
+            var match = await MatchBattle(game, id, hasMenuOrder);
             if (match == null && !verified && Field == null)
             {
                 Opponents.Clear();

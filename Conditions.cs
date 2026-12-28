@@ -231,7 +231,10 @@ partial class PanelWindow
             var stack = new StackPanel();
             stack.Children.Add(PartyPortrait(p));
             stack.Children.Add(Hp(p));
-            stack.Children.Add(Center(p.Hp == 0 ? "FNT" : active ? "IN" : p.Item > 0 ? "Item" : "–", active ? Pink : Muted, 9));
+            if (StatusBadge(p) is { } badge)
+                stack.Children.Add(badge);
+            else
+                stack.Children.Add(Center(active ? "IN" : p.Item > 0 ? "Item" : "–", active ? Pink : Muted, 9));
             var tile = Click(stack, () =>
             {
                 inspecting = inspecting == p.Personality ? null : p.Personality;

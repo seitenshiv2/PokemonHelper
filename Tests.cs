@@ -88,7 +88,7 @@ static class Tests
                 }
             };
             var rain = new Modifiers(Weather.Rain);
-            var boostedSpeed = swimmer.Stats.Adjust([6, 6, 6, 6, 7], false);
+            var boostedSpeed = swimmer.Stats.Adjust([6, 6, 6, 6, 7]);
             if (Damage.WeatherStats(swimmer, boostedSpeed, Weather.Rain, false).Speed != 240 ||
                 Damage.WeatherStats(swimmer, boostedSpeed, Weather.Clear, false).Speed != 120 ||
                 Damage.WeatherStats(rival, rival.Stats, Weather.Rain, false).Speed != 70)
@@ -116,8 +116,12 @@ static class Tests
                 Damage.EffectiveSpeed(swimmer with
                 {
                     Item = 287
-                }, Damage.WeatherStats(swimmer, swimmer.Stats, Weather.Rain, false)) != 240)
+                }, Damage.WeatherStats(swimmer, swimmer.Stats, Weather.Rain, false), false) != 240)
                 return 66;
+            if (!CheckAilments(swimmer, rival))
+                return 67;
+            if (!CheckPartyOrder(swimmer, rival))
+                return 68;
             var sunny = new Modifiers(Weather.Sun);
             if (Damage.Calculate(frog, normal, 352, false, field: sunny).High != 21 ||
                Damage.Calculate(frog, normal, 352, false, field: new(Weather.Rain)).High != 63 ||
@@ -209,7 +213,7 @@ static class Tests
                    Hp = 40
                }, normal, 352, false).High != 61)
                 return 44;
-            var boosted = attacker.Stats!.Adjust([8, 7, 6, 5, 9, 6, 6], false);
+            var boosted = attacker.Stats!.Adjust([8, 7, 6, 5, 9, 6, 6]);
             if (boosted.Atk != 200 || boosted.Def != 150 || boosted.SpD != 66 || boosted.Stage(0) != 2 ||
                Damage.Calculate(attacker with
                {
@@ -294,7 +298,7 @@ static class Tests
                                 0x90ACEE8 => new uint[] { 0xe59f2014, 0xe0800200, 0xe0820200, 0xe7900201, 0xe3500000, 0x13a00001, 0xe12fff1e, 0x9200000 }.SelectMany(GetBytes).ToArray(),
                                 0x9200000 => screenData,
                                 _ when a == active => GetBytes((ushort)species),
-                                _ when a == party => Fixture(1, 10, 0, (int)b),
+                                _ when a == party - Reader.TeamHeader => [.. new byte[Reader.TeamHeader], .. Fixture(1, 10, 0, (int)b - Reader.TeamHeader)],
                                 0x081F0000 or 0x30000000 => BattleWindow(species, a == 0x30000000),
                                 0x8500104 => GetBytes(0x8600100),
                                 0x8500204 => GetBytes(0x8600200),
@@ -359,6 +363,88 @@ static class Tests
         }
         catch { return 7; }
     }
+    static bool CheckAilments(Reader.Member user, Reader.Member target)
+    {
+        var slow = user with
+        {
+            Stats = user.Stats! with
+            {
+                Status = Ailment.Paralysis
+            }
+        };
+        var burned = user with
+        {
+            Stats = user.Stats! with
+            {
+                Status = Ailment.Burn
+            }
+        };
+        if (Damage.EffectiveSpeed(slow, slow.Stats!, false) != 20 ||
+            Damage.EffectiveSpeed(slow, slow.Stats, true) != 40 ||
+            Damage.EffectiveSpeed(slow with
+            {
+                Ability = 95
+            }, slow.Stats, false) != 120 ||
+            Damage.EffectiveSpeed(slow with
+            {
+                Item = 287
+            }, Damage.WeatherStats(slow, slow.Stats, Weather.Rain, false), false) != 60)
+            return false;
+        int High(Reader.Member m, int move) => Damage.Calculate(m, target, move, false).High;
+        if (High(burned, 33) != High(user, 33) / 2 || High(burned, 352) != High(user, 352) ||
+            High(burned with
+            {
+                Ability = 62
+            }, 33) <= High(user, 33) ||
+            High(burned, 263) != High(slow, 263) || High(slow, 263) <= High(user, 263) ||
+            High(slow, 486) >= High(user, 486))
+            return false;
+        foreach (bool gen7 in new[] { false, true })
+        {
+            int start = gen7 ? 0x28 : 0x20;
+            int step = gen7 ? 8 : 4;
+            var data = new byte[80];
+            Ailment[] statuses = [Ailment.Paralysis, Ailment.Sleep, Ailment.Freeze, Ailment.Burn, Ailment.Poison];
+            byte[] flags = [64, 3, 32, 16, 8];
+            for (int i = 0; i < statuses.Length; i++)
+            {
+                data[start + step * i] = 2;
+                if (Reader.BattleStatus(data, gen7, Ailment.None) != statuses[i] || Reader.StoredStatus(flags[i]) != statuses[i])
+                    return false;
+                data[start + step * i] = 0;
+            }
+            if (Reader.BattleStatus(data, gen7, Ailment.Burn) != Ailment.None)
+                return false;
+        }
+        return true;
+    }
+
+    static bool CheckPartyOrder(Reader.Member first, Reader.Member second)
+    {
+        const uint core = 0x08CE1CE8;
+        int[] order = [2, 1, 0, 3, 4, 5];
+        var data = new byte[6 * 484 + Reader.TeamHeader];
+        data[24] = 6;
+        for (int i = 0; i < order.Length; i++)
+        {
+            int offset = Reader.TeamHeader - 64 + 484 * order[i];
+            GetBytes(core - Reader.TeamHeader + (uint)offset).CopyTo(data, i * 4);
+            GetBytes(core + 484 * (uint)order[i]).CopyTo(data, offset + 4);
+        }
+        if (Reader.MenuOrder(data, core)?.SequenceEqual(order) != true)
+            return false;
+        Array.Copy(data, 0, data, 4, 4);
+        if (Reader.MenuOrder(data, core) != null)
+            return false;
+        second = second with
+        {
+            Personality = 2
+        };
+        List<Reader.Member> party = [first, second];
+        Reader.MergeBattleTeam(party, [second, first with { Hp = 4 }], true);
+        return party[0].Personality == first.Personality && party[0].Hp == 4 && party[1] == second;
+    }
+
     static bool CheckFieldTables(Reader.Member member)
     {
         const uint low = 0x81F0000;

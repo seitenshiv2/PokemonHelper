@@ -4,27 +4,24 @@ An always-on-top Windows widget for Pokémon X/Y, Omega Ruby/Alpha Sapphire, Sun
 
 ## Download for Windows x64
 
-**[Download PokemonHelper.exe](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.7.0/PokemonHelper.exe)** · Recommended
+**[Download PokemonHelper.exe](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.8.0/PokemonHelper.exe)** · Recommended
 
 1. Double-click `PokemonHelper.exe`. The first launch may take a moment while .NET unpacks the bundled files.
 2. Enable RPC in Azahar and start your game. Pokémon Helper reads battle data through `127.0.0.1:45987`.
 
-**[Download the ZIP instead](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.7.0/PokemonHelper-v2.7.0-win-x64.zip)** if you want direct access to the sprites and item icons. Extract the entire ZIP and run `PokemonHelper.exe` from the extracted folder.
+**[Download the ZIP instead](https://github.com/seitenshiv2/PokemonHelper/releases/download/v2.8.0/PokemonHelper-v2.8.0-win-x64.zip)** if you want direct access to the sprites and item icons. Extract the entire ZIP and run `PokemonHelper.exe` from the extracted folder.
 
 Both downloads include .NET 8 and all artwork.
 
 ## Features
 
-- Natures beside abilities on both battle cards
-- Weather-adjusted stats and speed-based damage for Electro Ball and Gyro Ball
-
-- Live party and opponent tracking, automatic switches, singles, doubles and triples
-- Type matchups, offline species search and switch-in comparisons
-- Move damage ranges, KO odds and estimated hits to KO
-- STAB, stat changes, supported abilities, held items, weather, Reflect and Light Screen
-- All 48 Mega Evolutions, including the X and Y forms of Charizard and Mewtwo
-- Offline tooltips for abilities and held items. Hover over a name or item icon.
-- Animated sprites, item icons and a resizable window that remembers its position
+- Live party order, status badges and automatic tracking of switches
+- Singles, doubles and triples. In doubles, see each move's damage and KO odds against both active opponents at once.
+- Type matchups, offline search and switch-in damage comparisons
+- Damage ranges and hits to KO, including STAB, stat stages, burn, paralysis, weather and screens
+- Natures, supported abilities and held items with offline tooltips
+- All 48 Mega Evolutions, animated sprites and item icons
+- Resizable window that remembers its position
 
 **Gold** means a guaranteed OHKO on hit. **Green** means super effective. **Red** warns of KO risk. **Purple damage** includes a screen reduction.
 
@@ -32,9 +29,9 @@ Click **GIF** to pause animations. Click the **weather bar** to adjust screens o
 
 ## Screenshots
 
-| Battle and screen timers | Switch-in damage | Type matchups |
-| --- | --- | --- |
-| ![Battle with Reflect and Light Screen countdowns](docs/battle.png) | ![Incoming damage by teammate](docs/switch.png) | ![Drowzee type matchups](docs/types.png) |
+| Singles | Doubles | Switch-ins | Types |
+| --- | --- | --- | --- |
+| ![Battle with screen timers](docs/battle.png) | ![Damage against both active opponents](docs/doubles.png) | ![Incoming damage by teammate](docs/switch.png) | ![Drowzee type matchups](docs/types.png) |
 
 ## Build from source
 

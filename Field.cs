@@ -62,6 +62,7 @@ partial class PanelWindow
             manualWeather = null;
             manualPlayer = manualRival = default;
             inspecting = null;
+
             picked = pinned = marker = null;
             theirs.Clear();
             ours.Clear();
@@ -162,6 +163,43 @@ partial class PanelWindow
             risks[p.Personality] = new(total >= p.Hp, unknown, string.Join("\n", notes));
         }
     }
+
+
+    // Keep field order stable when the user focuses a different foe for Switch or Types.
+    Member[] ActiveOpponents() => theirs
+        .Select(id => roster.FirstOrDefault(m => m.Personality == id))
+        .OfType<Member>().ToArray();
+
+    void DoubleBattle(Member ally, Member[] opponents)
+    {
+        var summary = new StackPanel();
+        summary.Children.Add(T($"YOUR PICK   ·   Lv. {ally.Stats?.Level}", 10, Blue, true));
+        summary.Children.Add(Portrait(ally, Blue, compact: true));
+        if (ally.Stats is { Valid: true } stats)
+            summary.Children.Add(StatGrid(ally, stats));
+        page.Children.Add(Box(summary, Surface, 4));
+
+        foreach (var rival in opponents)
+        {
+            bool selected = rival.Personality == foe?.Personality;
+            var card = new StackPanel();
+            var header = Click(Portrait(rival, Pink, compact: true), () => FocusFoe(rival),
+                selected ? "#382133" : Surface, 2);
+            header.ToolTip = $"Lv. {rival.Stats?.Level} · Focus for party highlights, Switch and Types";
+            card.Children.Add(header);
+            card.Children.Add(MoveTable(ally, rival, enemy: false, compact: true));
+            var box = Box(card, Surface, 3);
+            box.BorderBrush = B(selected ? Pink : "#424257");
+            box.BorderThickness = new Thickness(1);
+            box.Margin = new Thickness(0, 4, 0, 0);
+            page.Children.Add(box);
+        }
+
+        page.Children.Add(T($"INCOMING   →   {Get(ally).Name}", 11, Pink, true));
+        foreach (var rival in opponents)
+            Side(rival, ally, true);
+    }
+
     void FieldControls()
     {
         EvaluateThreats();
@@ -174,9 +212,12 @@ partial class PanelWindow
         }
         if (!automatic)
             page.Children.Add(modes);
-        else
+        else if (format != 2)
             page.Children.Add(Button("In battle · " + string.Join(" + ", party.Where(p => ours.Contains(p.Personality)).Select(p => Get(p).Name)), () => { picked = ours[0]; Render(); }));
-        if ((roster.Length > 1 || format > 1) && (!automatic || enemyTeam.Length < 2))
+        bool showChoices = format == 2 && tab == 0
+            ? !automatic && roster.Length > theirs.Count
+            : (roster.Length > 1 || format > 1) && (!automatic || enemyTeam.Length < 2);
+        if (showChoices)
         {
             var tiles = new UniformGrid { Columns = Math.Min(3, roster.Length), Margin = M(2) };
             foreach (var p in roster)
@@ -204,8 +245,25 @@ partial class PanelWindow
             line.ToolTip = line.Text + "\nRight-click a party sprite to replace the oldest field selection.";
             if (!automatic)
                 page.Children.Add(line);
-            page.Children.Add(Button(singleTarget ? "Spread moves · 1 target" : "* Spread moves · multiple targets", () => { singleTarget = !singleTarget; Render(); }, singleTarget));
+            var spread = Button(singleTarget ? "Spread ×1" : "Spread ×0.75", () =>
+            {
+                singleTarget = !singleTarget;
+                Render();
+            }, singleTarget);
+            spread.ToolTip = "Toggle between one and multiple targets for spread moves.";
+            spread.Padding = new Thickness(4, 2, 4, 2);
+            if (format == 2 && automatic)
+            {
+                var names = T(string.Join(" + ", field), 11, Blue, true);
+                names.TextWrapping = TextWrapping.Wrap;
+                names.ToolTip = names.Text;
+                page.Children.Add(Line(names, spread));
+            }
+            else
+                page.Children.Add(spread);
         }
+        if (format == 2)
+            return;
         var legend = T("Gold · OHKO    Green · 2× / 4×    Red · KO risk", 10, Muted);
         legend.TextWrapping = TextWrapping.Wrap;
         legend.ToolTip = "Gold indicates a guaranteed one-hit KO on hit. Green indicates a super-effective move. Red assumes each marked foe lands its strongest rated move. Check field selections after switches.";

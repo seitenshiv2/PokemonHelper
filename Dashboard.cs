@@ -179,6 +179,29 @@ partial class PanelWindow : Window
         b.Margin = new Thickness(0, 1, 3, 1);
         return b;
     }
+    static Border? StatusBadge(Member member)
+    {
+        if (member.Egg)
+            return null;
+        var status = member.Stats?.Status ?? Ailment.None;
+        if (member.Hp > 0 && status == Ailment.None)
+            return null;
+        var (text, color, hint) = member.Hp == 0 ? ("FNT", "#484858", "Fainted") : status switch
+        {
+            Ailment.Paralysis => ("PAR", "#F8CE52", "Paralyzed"),
+            Ailment.Burn => ("BRN", "#FF8A68", "Burned"),
+            Ailment.Sleep => ("SLP", "#B3B9DB", "Asleep"),
+            Ailment.Freeze => ("FRZ", "#81E3FF", "Frozen"),
+            Ailment.Toxic => ("TOX", "#D99AFF", "Badly poisoned"),
+            _ => ("PSN", "#E3B0FF", "Poisoned")
+        };
+        var badge = Box(Center(text, member.Hp == 0 ? Ink : Bg, 9), color, 0, 3);
+        badge.Child.IsHitTestVisible = false;
+        badge.ToolTip = hint;
+        badge.Padding = new Thickness(2, 0, 2, 0);
+        return badge;
+    }
+
     static Grid Hp(Member m)
     {
         var g = new Grid { Height = 4, Background = B("#393846"), Margin = M(3) };
@@ -270,7 +293,7 @@ partial class PanelWindow : Window
         root.Children.Add(head);
         var handle = new DockPanel { Cursor = Cursors.SizeAll, Background = Brushes.Transparent };
         handle.Children.Add(new Image { Source = Icon, Width = 23, Height = 23, Margin = new Thickness(0, 0, 7, 0) });
-        handle.Children.Add(T("Pokémon Helper  /  2.7.0", 13, Ink, true));
+        handle.Children.Add(T("Pokémon Helper  /  2.8.0", 13, Ink, true));
         handle.MouseLeftButtonDown += (_, _) => DragMove();
         var close = Button("×", Close);
         close.Width = 26;
@@ -408,7 +431,7 @@ partial class PanelWindow : Window
             Strip(shown);
         if (!searching && enemy != null)
         {
-            if (enemyTeam.Length > 1)
+            if (enemyTeam.Length > 1 && (format != 2 || tab != 0))
                 EnemyStrip();
             ConditionsBar();
         }
@@ -422,8 +445,13 @@ partial class PanelWindow : Window
             Switch(enemy);
             return;
         }
-        Side(you, enemy, false);
-        Side(enemy, you, true);
+        if (format == 2 && you != null && enemy != null && ActiveOpponents() is { Length: > 0 } active)
+            DoubleBattle(you, active);
+        else
+        {
+            Side(you, enemy, false);
+            Side(enemy, you, true);
+        }
         if (enemy == null && target != null)
             Types(target);
         if (enemy != null)
@@ -438,6 +466,7 @@ partial class PanelWindow : Window
     }
     void Strip(Mon? shown)
     {
+        bool hasStatus = party.Any(p => !p.Egg && (p.Hp == 0 || p.Stats?.Afflicted == true));
         var strip = new UniformGrid { Columns = 6, Rows = 1, Margin = M(3) };
         foreach (var p in party)
         {
@@ -449,6 +478,10 @@ partial class PanelWindow : Window
             stack.Children.Add(PartyPortrait(p));
             if (!p.Egg)
                 stack.Children.Add(Hp(p));
+            if (StatusBadge(p) is { } statusBadge)
+                stack.Children.Add(statusBadge);
+            else if (hasStatus)
+                stack.Children.Add(Center("", Muted, 9));
             if (shown != null || risks.Count > 0)
             {
                 var caption = Center(good ? (ko != null ? "KO" : $"{score.Factor}×") + (bad ? " !" : "") : bad ? "KO!" : ours.Contains(p.Personality) ? "IN" : risk?.Unknown == true ? "?" : "–", bad ? "#FFFFFF" : ko != null ? Gold : good ? Green : Muted, 10);
@@ -487,6 +520,14 @@ partial class PanelWindow : Window
         g.Children.Add(c);
         return g;
     }
+    static Viewbox FitCell(UIElement content) => new()
+    {
+        Child = content,
+        Stretch = Stretch.Uniform,
+        StretchDirection = StretchDirection.DownOnly,
+        HorizontalAlignment = content is Border ? HorizontalAlignment.Left : HorizontalAlignment.Center
+    };
+
     static TextBlock Center(string s, string color = Muted, int size = 11)
     {
         var t = T(s, size, color, true);
@@ -498,10 +539,12 @@ partial class PanelWindow : Window
     {
         string accent = enemy ? Pink : Blue;
         var card = new StackPanel();
-        var panel = Box(card, Surface, 8, 8);
+        var panel = Box(card, Surface, format == 2 ? 4 : 8, 8);
         panel.Margin = M(4);
         page.Children.Add(panel);
         var title = T(enemy ? "OPPONENT" : "YOUR TEAM", 10, accent, true);
+        if (format == 2)
+            title.Text = enemy ? "OPPONENT" : "YOUR PICK";
         card.Children.Add(Line(title, T(m?.Stats is { } s ? $"Lv. {s.Level}" : "", 11, Muted)));
         if (m == null)
         {
@@ -511,12 +554,27 @@ partial class PanelWindow : Window
             card.Children.Add(hint);
             return;
         }
+        card.Children.Add(Portrait(m, accent));
+        card.Children.Add(MoveTable(m, defender, enemy));
+        if (m.Stats is { Valid: true } stats)
+            card.Children.Add(StatGrid(m, stats));
+    }
+
+    DockPanel Portrait(Member m, string accent, bool compact = false)
+    {
         var mon = m.Current();
         var info = new StackPanel();
         var tags = new WrapPanel();
         foreach (int type in mon.Types)
             tags.Children.Add(Badge(type));
-        var name = T(mon.Name, 15, Ink, true);
+        if (StatusBadge(m) is { } badge)
+        {
+            badge.Margin = new Thickness(0, 1, 4, 1);
+            tags.Children.Add(badge);
+        }
+        if (compact && accent == Pink && m.Stats is { } stats)
+            tags.Children.Add(T($"Lv. {stats.Level}  ", 10, Muted));
+        var name = T(mon.Name, compact ? 13 : 15, Ink, true);
         name.ToolTip = mon.Name;
         var identity = new WrapPanel();
         identity.Children.Add(name);
@@ -537,18 +595,22 @@ partial class PanelWindow : Window
         Describe(heldItem, m, false);
         tags.Children.Add(heldItem);
         info.Children.Add(tags);
-        var portrait = new DockPanel { Margin = M(3) };
-        var sprite = IconFor(m, 48);
+        var portrait = new DockPanel { Margin = M(compact ? 0 : 3) };
+        var sprite = IconFor(m, compact ? 36 : 48);
         sprite.Margin = new Thickness(0, 0, 6, 0);
         portrait.Children.Add(sprite);
         portrait.Children.Add(info);
-        card.Children.Add(portrait);
+        return portrait;
+    }
+
+    Border MoveTable(Member m, Member? defender, bool enemy, bool compact = false)
+    {
         var table = new StackPanel();
         var mode = Center(rawDamage ? "DMG HP" : "DMG %", Blue, 10);
         mode.Cursor = Cursors.Hand;
         mode.ToolTip = "Click to toggle HP and percentage of max HP";
         mode.MouseLeftButtonUp += (_, _) => { rawDamage = !rawDamage; Render(); };
-        table.Children.Add(Row(T("MOVE", 10, Muted, true), mode, Center("KO", Muted, 10)));
+        table.Children.Add(Row(T(compact ? "YOUR MOVES" : "MOVE", 10, Muted, true), mode, Center("KO", Muted, 10)));
         foreach (int id in m.Moves.Where(x => x > 0))
         {
             var calc = defender == null ? null : Hit(m, defender, id, enemy);
@@ -577,8 +639,12 @@ partial class PanelWindow : Window
             var chance = Center(ko, color);
             range.ToolTip = null;
             chance.ToolTip = null;
-            var row = Row(moveName, range, chance);
-            row.MinHeight = 17;
+            var row = compact
+                ? Row(FitCell(moveName), FitCell(range), FitCell(chance))
+                : Row(moveName, range, chance);
+            if (compact)
+                row.Margin = M(1);
+            row.MinHeight = compact ? 15 : 17;
             row.ToolTip = Damage.MoveName(id) + " · " + Mon.Labels[moveType] + (stab > 1 ? $" · STAB ×{stab}" : "") +
                 (calc == null ? "" : "\n" + calc.Detail) + (enemy ? "\nClick to compare switch-ins" : "");
             if (m.Ability == 168 && moveType > 0 && id is not (165 or 237 or 311 or 363 or 449 or 546 or 718))
@@ -602,50 +668,72 @@ partial class PanelWindow : Window
             {
                 row.Background = Brushes.Transparent;
                 row.Cursor = Cursors.Hand;
-                row.MouseLeftButtonUp += (_, _) => { move = id; Choose(1); };
+                row.MouseLeftButtonUp += (_, _) =>
+                {
+                    if (foe?.Personality != m.Personality)
+                        FocusFoe(m);
+                    move = id;
+                    Choose(1);
+                };
             }
             table.Children.Add(row);
         }
         if (!m.Moves.Any(x => x > 0))
             table.Children.Add(T("No moves with PP", 11, Muted));
-        card.Children.Add(Box(table, "#121218", 5));
-        if (m.Stats is { Valid: true } stats)
-        {
-            var grid = new UniformGrid { Rows = 1, Columns = 6, Margin = new Thickness(0, 5, 0, 0) };
-            string[] labels = ["HP", "ATK", "DEF", "SPA", "SPD", "SPE"];
-            var adjusted = Damage.WeatherStats(m, stats, Sky, gen7);
-            int speed = Damage.EffectiveSpeed(m, adjusted);
-            int[] values = [m.MaxHp, stats.Atk, stats.Def, adjusted.SpA, adjusted.SpD, speed];
-            int[] original = [m.MaxHp, stats.Atk, stats.Def, stats.SpA, stats.SpD, stats.Speed];
-            for (int i = 0; i < 6; i++)
-            {
-                int stage = i == 0 ? 0 : stats.Stage(i - 1);
-                var color = stage > 0 ? Green : stage < 0 ? Red : Muted;
-                var cell = new StackPanel();
-                cell.Children.Add(Center(labels[i], color, 9));
-                cell.Children.Add(Center(values[i] > 0 ? values[i].ToString() : "—", stage == 0 ? Ink : color, 12));
-                if (stage != 0)
-                    cell.Children.Add(Center(stage.ToString("+0;-0"), color, 10));
-                if (values[i] != original[i])
-                {
-                    string effect = i == 4 ? "Sandstorm" : m.AbilityName;
-                    double multiplier = 1.5;
-                    if (i == 5)
-                    {
-                        bool boosted = adjusted.Speed != stats.Speed;
-                        multiplier = (boosted ? 2 : 1) * Damage.SpeedItemMultiplier(m);
-                        if (speed != adjusted.Speed)
-                            effect = boosted ? $"{effect} + {m.ItemName}" : m.ItemName;
-                    }
-                    var bonus = Center($"×{multiplier:0.##}", Blue, 10);
-                    bonus.ToolTip = $"{effect} · {original[i]} → {values[i]}";
-                    cell.Children.Add(bonus);
-                }
-                grid.Children.Add(cell);
-            }
-            card.Children.Add(grid);
-        }
+        return Box(table, "#121218", compact ? 3 : 5);
     }
+
+    UniformGrid StatGrid(Member m, Stats stats)
+    {
+        var grid = new UniformGrid { Rows = 1, Columns = 6, Margin = new Thickness(0, 5, 0, 0) };
+        string[] labels = ["HP", "ATK", "DEF", "SPA", "SPD", "SPE"];
+        var adjusted = Damage.WeatherStats(m, stats, Sky, gen7);
+        int speed = Damage.EffectiveSpeed(m, adjusted, gen7);
+        int attack = m.Ability == 62 && stats.Afflicted ? stats.Atk * 3 / 2 : stats.Atk;
+        int defense = m.Ability == 63 && stats.Afflicted ? stats.Def * 3 / 2 : stats.Def;
+        int[] values = [m.MaxHp, attack, defense, adjusted.SpA, adjusted.SpD, speed];
+        int[] original = [m.MaxHp, stats.Atk, stats.Def, stats.SpA, stats.SpD, stats.Speed];
+        for (int i = 0; i < 6; i++)
+        {
+            int stage = i == 0 ? 0 : stats.Stage(i - 1);
+            var color = stage > 0 ? Green : stage < 0 ? Red : Muted;
+            var cell = new StackPanel();
+            cell.Children.Add(Center(labels[i], color, 9));
+            cell.Children.Add(Center(values[i] > 0 ? values[i].ToString() : "—", stage == 0 ? Ink : color, 12));
+            if (stage != 0)
+                cell.Children.Add(Center(stage.ToString("+0;-0"), color, 10));
+            if (i == 1 && stats.Status == Ailment.Burn && m.Ability != 62)
+            {
+                var burn = Center("½ dmg", Red, 9);
+                burn.ToolTip = "Burn halves physical damage except Facade. Attack stages still apply.";
+                cell.Children.Add(burn);
+            }
+            if (values[i] != original[i])
+            {
+                string effect = i == 4 ? "Sandstorm" : m.AbilityName;
+                double multiplier = 1.5;
+                if (i == 5)
+                {
+                    var sources = new List<string>();
+                    if (adjusted.Speed != stats.Speed || (stats.Afflicted && m.Ability == 95))
+                        sources.Add(m.AbilityName);
+                    if (Damage.SpeedItemMultiplier(m) != 1)
+                        sources.Add(m.ItemName);
+                    double statusModifier = Damage.StatusSpeedMultiplier(m, gen7);
+                    if (statusModifier < 1)
+                        sources.Add("Paralysis");
+                    multiplier = (adjusted.Speed == stats.Speed ? 1 : 2) * Damage.SpeedItemMultiplier(m) * statusModifier;
+                    effect = string.Join(" + ", sources);
+                }
+                var bonus = Center($"×{multiplier:0.###}", multiplier < 1 ? Red : Blue, 10);
+                bonus.ToolTip = $"{effect} · {original[i]} → {values[i]}";
+                cell.Children.Add(bonus);
+            }
+            grid.Children.Add(cell);
+        }
+        return grid;
+    }
+
     void Switch(Member? enemy)
     {
         if (enemy == null)
@@ -675,11 +763,15 @@ partial class PanelWindow : Window
             unknown |= hits.Any(h => h.High == 0 && h.Detail is not ("Status move" or "Immune"));
             rows.Add((p, hits.OrderByDescending(h => h.High).ThenByDescending(h => h.Detail == "Immune").First()));
         }
-        Note("Lowest risk first · based on maximum damage and HP left." + (unknown ? " Some moves cannot be rated." : "") + (enemy.LiveMoves ? "" : " Using stored moves."));
-        foreach (var (p, h) in rows.OrderBy(r => r.e.High == 0 && r.e.Detail != "Immune" ? double.MaxValue : (double)r.e.High / r.m.Hp))
+        Note("Party order · maximum damage and HP left." + (unknown ? " Some moves cannot be rated." : "") + (enemy.LiveMoves ? "" : " Using stored moves."));
+        foreach (var (p, h) in rows)
         {
             var stack = new StackPanel();
-            stack.Children.Add(Line(T(Get(p).Name, 13, Ink, true), T($"{p.Hp} HP", 11, Muted)));
+            var identity = new WrapPanel();
+            identity.Children.Add(T(Get(p).Name + "  ", 13, Ink, true));
+            if (StatusBadge(p) is { } badge)
+                identity.Children.Add(badge);
+            stack.Children.Add(Line(identity, T($"{p.Hp} HP", 11, Muted)));
             stack.Children.Add(Line(T(h.Name, 11, Pink), T(h.High > 0 ? $"{h.Low}–{h.High} damage" : h.Detail, 11, Muted)));
             if (h.High > 0)
                 stack.Children.Add(Line(T($"{Math.Max(0, p.Hp - h.High)}–{Math.Max(0, p.Hp - h.Low)} HP left", 11, h.High >= p.Hp ? "#FF889D" : Green, true),
@@ -720,6 +812,15 @@ partial class PanelWindow : Window
         }
     }
 
+    static IEnumerable<TextBlock> LabelsIn(DependencyObject root)
+    {
+        if (root is TextBlock label)
+            yield return label;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in LabelsIn(VisualTreeHelper.GetChild(root, i)))
+                yield return child;
+    }
+
     public int CheckLayout(bool preview)
     {
         Member Make(int id, int hp, int[] moves, Stats stats) => new(id, 0, (uint)id, hp, hp, false, moves)
@@ -728,15 +829,15 @@ partial class PanelWindow : Window
             LiveMoves = true
         };
         party = [
-            Make(28,85,[163,523,317,210],new Stats(32,64,39,35,36,185,false,57)),
-            Make(2,78,[22,75,73,74],new Stats(31,93,60,42,48,180,false,52)),
-            Make(657,80,[496,352,145,98],new Stats(32,49,43,65,46,190,false,76)),
-            Make(256,86,[24,64,7,339],new Stats(32,65,47,62,49,180,false,55)),
-            Make(25,55,[85,98,39,45],new Stats(24,52,40,29,36,130,false,42)),
-            Make(65,92,[94,347,60,105],new Stats(33,51,54,94,88,185,false,69))];
-        var mime = Make(122, 72, [113, 115, 60, 164], new Stats(31, 39, 57, 86, 77, 67, false, 67));
-        var machoke = Make(67, 97, [279, 282, 233, 358], new Stats(31, 75, 55, 40, 51, 120, false, 39));
-        var third = Make(6, 98, [53, 17, 337, 108], new Stats(34, 68, 63, 84, 60, 140, false, 81));
+            Make(28,85,[163,523,317,210],new Stats(32,64,39,35,36,185, Speed:57)),
+            Make(2,78,[22,75,73,74],new Stats(31,93,60,42,48,180, Speed:52)),
+            Make(657,80,[496,352,145,98],new Stats(32,49,43,65,46,190, Speed:76)),
+            Make(256,86,[24,64,7,339],new Stats(32,65,47,62,49,180, Speed:55)),
+            Make(25,55,[85,98,39,45],new Stats(24,52,40,29,36,130, Speed:42)),
+            Make(65,92,[94,347,60,105],new Stats(33,51,54,94,88,185, Speed:69))];
+        var mime = Make(122, 72, [113, 115, 60, 164], new Stats(31, 39, 57, 86, 77, 67, Speed: 67));
+        var machoke = Make(67, 97, [279, 282, 233, 358], new Stats(31, 75, 55, 40, 51, 120, Speed: 39));
+        var third = Make(6, 98, [53, 17, 337, 108], new Stats(34, 68, 63, 84, 60, 140, Speed: 81));
         SyncField([mime, machoke, third], mime, 122);
         SetFormat(3);
         FocusFoe(third);
@@ -755,13 +856,13 @@ partial class PanelWindow : Window
         SyncField([mime, machoke], mime, 122, new Reader.Lineup(2, [28, 2], [122, 67]));
         if (format != 2 || ours.Count != 2)
             return 37;
-        var drowzee = Make(96, 73, [29, 139, 96, 60], new Stats(26, 32, 31, 31, 61, 100, false, 27)) with
+        var drowzee = Make(96, 73, [29, 139, 96, 60], new Stats(26, 32, 31, 31, 61, 100, Speed: 27)) with
         {
             Ability = 15
         };
         party[3] = party[3] with
         {
-            Stats = new Stats(31, 93, 43, 59, 46, 180, false, 66),
+            Stats = new Stats(31, 93, 43, 59, 46, 180, Speed: 66),
             Ability = 3
         };
         SyncField([drowzee], drowzee, 96, new Reader.Lineup(1, [657], [96]));
@@ -789,7 +890,7 @@ partial class PanelWindow : Window
         party[2] = party[2] with
         {
             Ability = 168,
-            Stats = party[2].Stats!.Adjust([6, 6, 7, 6, 5, 6, 6], false)
+            Stats = party[2].Stats!.Adjust([6, 6, 7, 6, 5, 6, 6])
         };
         SyncField([drowzee], drowzee, 96, new Reader.Lineup(1, [657], [96]));
         connection = "Pokémon X   ·   Auto · Single (sample)";
@@ -830,20 +931,64 @@ partial class PanelWindow : Window
             Rival = new Screens(false, true, null, 2)
         };
         enemyTeam = [drowzee, mime, machoke, third];
+        var originalParty = party.ToArray();
         foreach (int width in new[] { 211, 326 })
         {
+            party = originalParty.ToArray();
+            connection = "Pokémon X   ·   Auto · Single (sample)";
+            enemyTeam = [drowzee, mime, machoke, third];
+            SyncField([drowzee], drowzee, 96, new Reader.Lineup(1, [657], [96]));
             Width = width;
             Height = 768;
-            foreach (int index in new[] { 1, 2, 0 })
+            foreach (int index in new[] { 1, 2, 0, 3 })
             {
-                Choose(index);
+                if (index == 3)
+                {
+                    connection = "Pokémon X   ·   Auto · Double (sample)";
+                    party[2] = party[2] with
+                    {
+                        Stats = party[2].Stats! with
+                        {
+                            Status = Ailment.Paralysis
+                        }
+                    };
+                    party[3] = party[3] with
+                    {
+                        Stats = party[3].Stats! with
+                        {
+                            Status = Ailment.Burn
+                        }
+                    };
+                    var burned = machoke with
+                    {
+                        Stats = machoke.Stats! with
+                        {
+                            Status = Ailment.Burn
+                        }
+                    };
+                    enemyTeam = [mime, burned, drowzee, third];
+                    SyncField([mime, burned], mime, 122, new Reader.Lineup(2, [657, 256], [122, 67]));
+                    FocusFoe(burned);
+                    picked = 657;
+                }
+                Choose(index % 3);
                 var root = (FrameworkElement)Content;
                 root.Measure(new Size(width, 768));
                 root.Arrange(new Rect(0, 0, width, 768));
                 root.UpdateLayout();
                 if (page.Children.Count < 3 || page.ActualWidth > width)
                     return 30;
-                if (preview && (width == 326 || index == 0))
+                if (index == 3)
+                {
+                    // Both outgoing tables must be stacked and visible before any interaction.
+                    var headers = LabelsIn(page).Where(t => t.Text == "YOUR MOVES").ToArray();
+                    var rows = LabelsIn(page).Where(t => t.Text == "Quick Attack").ToArray();
+                    if (headers.Length != 2 || rows.Length != 2 ||
+                        rows[0].TranslatePoint(default, root).Y >= headers[1].TranslatePoint(default, root).Y ||
+                        rows[1].TranslatePoint(default, root).Y + rows[1].ActualHeight > root.ActualHeight)
+                        return 69;
+                }
+                if (preview && (width == 326 || index is 0 or 3))
                 {
                     var bitmap = new RenderTargetBitmap(width, 768, 96, 96, PixelFormats.Pbgra32);
                     var bg = new DrawingVisual();
@@ -853,7 +998,7 @@ partial class PanelWindow : Window
                     bitmap.Render(root);
                     var png = new PngBitmapEncoder();
                     png.Frames.Add(BitmapFrame.Create(bitmap));
-                    using var file = File.Create(width == 326 ? $"preview-{index}.png" : "narrow.png");
+                    using var file = File.Create(width == 326 ? $"preview-{index}.png" : $"narrow-{index}.png");
                     png.Save(file);
                 }
             }

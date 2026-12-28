@@ -45,7 +45,7 @@ class Program
             foreach (var enemy in reader.Opponents)
                 Console.WriteLine($"Opponent {Mon.All.First(m => m.Id == enemy.Id).Name} {enemy.Hp}/{enemy.MaxHp} HP · {string.Join(',', enemy.Moves)}");
             foreach (var member in reader.Party)
-                Console.WriteLine(member.Egg ? "Egg" : $"{Mon.All.First(m => m.Id == member.Id).Name} {member.Hp}/{member.MaxHp} HP · {member.ItemName}");
+                Console.WriteLine(member.Egg ? "Egg" : $"{Mon.All.First(m => m.Id == member.Id).Name} {member.Hp}/{member.MaxHp} HP · {member.ItemName} · {member.Stats?.Status}");
             return reader.Party.Count > 0 ? 0 : 1;
         }
         if (args.Contains("--test"))

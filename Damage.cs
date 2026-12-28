@@ -5,7 +5,12 @@ using System.Windows.Media;
 
 namespace PokemonHelper;
 
-internal record Stats(int Level, int Atk, int Def, int SpA, int SpD, int Friendship = 0, bool Burn = false, int Speed = 0)
+internal enum Ailment
+{
+    None, Paralysis, Sleep, Freeze, Burn, Poison, Toxic
+}
+
+internal record Stats(int Level, int Atk, int Def, int SpA, int SpD, int Friendship = 0, Ailment Status = Ailment.None, int Speed = 0)
 {
     public bool Valid => Level is >= 1 and <= 100 && Atk is > 0 and <= 4000 && Def is > 0 and <= 4000
         && SpA is > 0 and <= 4000 && SpD is > 0 and <= 4000;
@@ -13,17 +18,14 @@ internal record Stats(int Level, int Atk, int Def, int SpA, int SpD, int Friends
     {
         get; init;
     }
-    public bool OtherStatus
-    {
-        get; init;
-    }
+    public bool Afflicted => Status != Ailment.None;
     public int Stage(int index) => StageCode == 0 ? 0 : ((StageCode >> (index * 4)) & 15) - 6;
     public Stats? BaseStats
     {
         get; init;
     }
     static int Scale(int stat, int index) => Math.Clamp(stat * (2 + Math.Max(index - 6, 0)) / (2 + Math.Max(6 - index, 0)), 1, 4000);
-    public Stats Adjust(ReadOnlySpan<byte> stages, bool burn)
+    public Stats Adjust(ReadOnlySpan<byte> stages)
     {
         if (!Valid || stages.IndexOfAnyExcept((byte)0) < 0 || stages.IndexOfAnyInRange((byte)13, byte.MaxValue) >= 0)
             return this;
@@ -38,7 +40,6 @@ internal record Stats(int Level, int Atk, int Def, int SpA, int SpD, int Friends
             Def = Scale(Def, stages[1]),
             SpA = Scale(SpA, stages[2]),
             SpD = Scale(SpD, stages[3]),
-            Burn = burn,
             Speed = Speed > 0 ? Scale(Speed, stages[4]) : 0
         };
     }
@@ -216,8 +217,25 @@ internal static class Damage
         _ => 1
     };
 
-    internal static int EffectiveSpeed(Reader.Member member, Stats adjusted) =>
-        adjusted.Speed <= 0 ? 0 : Math.Max(1, (int)(adjusted.Speed * SpeedItemMultiplier(member)));
+    internal static double StatusSpeedMultiplier(Reader.Member member, bool gen7)
+    {
+        if (member.Stats is not { Afflicted: true } stats)
+            return 1;
+        if (member.Ability == 95) // Quick Feet replaces the paralysis penalty.
+            return 1.5;
+        return stats.Status == Ailment.Paralysis ? (gen7 ? 0.5 : 0.25) : 1;
+    }
+
+    internal static int EffectiveSpeed(Reader.Member member, Stats adjusted, bool gen7)
+    {
+        if (adjusted.Speed <= 0)
+            return 0;
+        double status = StatusSpeedMultiplier(member, gen7);
+        double speed = adjusted.Speed * SpeedItemMultiplier(member);
+        // Quick Feet and item modifiers round together, then paralysis rounds down.
+        int modified = (int)Math.Ceiling(speed * Math.Max(1, status) - 0.5);
+        return Math.Max(1, (int)(modified * Math.Min(1, status)));
+    }
 
     static int SpeedPower(int move, int attacker, int defender)
     {
@@ -251,8 +269,8 @@ internal static class Damage
         bool sash = (def == 5 || held == 275) && foe.Hp == foe.MaxHp;
         int power = id switch
         {
-            360 or 486 => SpeedPower(id, EffectiveSpeed(user, WeatherStats(user, a, sky, gen7)),
-                EffectiveSpeed(foe, WeatherStats(foe, d, sky, gen7))),
+            360 or 486 => SpeedPower(id, EffectiveSpeed(user, WeatherStats(user, a, sky, gen7), gen7),
+                EffectiveSpeed(foe, WeatherStats(foe, d, sky, gen7), gen7)),
             216 => Math.Max(1, a.Friendship * 2 / 5),
             218 => Math.Max(1, (255 - a.Friendship) * 2 / 5),
             284 or 323 => Math.Max(1, 150 * user.Hp / user.MaxHp),
@@ -281,7 +299,7 @@ internal static class Damage
         int attack = id == 492 ? d.Atk : physical ? offense.Atk : offense.SpA;
         bool hitsDefense = physical || id is 473 or 540 or 548;
         int defense = hitsDefense ? guard.Def : guard.SpD;
-        if (id == 263 && a.Burn)
+        if (id == 263 && a.Status is Ailment.Burn or Ailment.Paralysis or Ailment.Poison or Ailment.Toxic)
             power *= 2;
         if (id == 512 && user.Item == 0)
             power *= 2;
@@ -303,7 +321,7 @@ internal static class Damage
         {
             37 or 74 when physical => 8192,
             55 when physical => 6144,
-            62 when physical && (a.Burn || a.OtherStatus) => 6144,
+            62 when physical && a.Afflicted => 6144,
             129 when user.Hp * 2 <= user.MaxHp => 2048,
             199 when type == 11 => 8192,
             200 when type == 9 => 6144,
@@ -323,7 +341,7 @@ internal static class Damage
             defense *= 2;
         if (def == 169 && hitsDefense)
             defense *= 2;
-        if (def == 63 && hitsDefense && (d.Burn || d.OtherStatus))
+        if (def == 63 && hitsDefense && d.Afflicted)
             defense = Mod(defense, 6144);
         int basic = (int)((2L * a.Level / 5 + 2) * power * attack / defense / 50) + 2;
         if (spread)
@@ -356,12 +374,13 @@ internal static class Damage
             final = Mod(final, field.Multi ? 2732 : 2048);
         // Each landed strike has 16 equally likely rolls. Round down after
         // the random factor, STAB, type effectiveness and burn separately.
+        bool burnPenalty = physical && a.Status == Ailment.Burn && ability != 62 && id != 263;
         int Roll(int percent)
         {
             int n = basic * percent / 100;
             n = (int)(n * stab);
             n = (int)(n * factor);
-            if (physical && a.Burn && ability != 62 && id != 263)
+            if (burnPenalty)
                 n /= 2;
             n = Mod(n, final);
             return Math.Max(1, n);
@@ -379,6 +398,11 @@ internal static class Damage
         }
         var first = m.Hits == 2 ? (from x in rolls from y in rolls select First(x) + y).ToArray() : rolls.Select(First).ToArray();
         var estimate = Estimate.FromRolls(m.Name, foe.Hp, first, [rolls.Min() * m.Hits, rolls.Max() * m.Hits]);
+        if (burnPenalty)
+            estimate = estimate with
+            {
+                Detail = estimate.Detail + "\nBurn · physical damage ×0.5"
+            };
         if (!screened)
             return estimate;
         string screen = physical ? "Reflect" : "Light Screen";
